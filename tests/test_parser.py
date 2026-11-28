@@ -767,3 +767,79 @@ def test_extract_ips_preserves_events_with_oversized_port(tmp_path):
     assert extract_ips_from_log(str(log_file), threshold=2) == [
         "192.0.2.10",
     ]
+
+def test_analyze_log_summarizes_correlated_attempts(tmp_path):
+    """Summaries must describe counted failures, not raw log entries."""
+    from logsentry import parser as log_parser
+
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        "2026-07-20T08:00:00 srv sshd[1]: "
+        "Failed password for root from 192.0.2.10 port 45677 ssh2\n"
+        "2026-07-20T08:00:01 srv sshd[2]: "
+        "Invalid user admin from 192.0.2.10\n"
+        "2026-07-20T08:00:03 srv sshd[2]: "
+        "Failed password for invalid user admin "
+        "from 192.0.2.10 port 45678 ssh2\n"
+        "2026-07-20T08:00:10 srv sshd[3]: "
+        "Failed password for admin from 192.0.2.10 port 45679 ssh2\n"
+        "2026-07-20T08:00:20 srv sshd[4]: "
+        "Accepted password for root from 192.0.2.10 port 45680 ssh2\n"
+        "2026-07-20T08:00:30 srv sshd[5]: "
+        "Failed password for guest from 192.0.2.20 port 45681 ssh2\n",
+        encoding="utf-8",
+    )
+
+    summaries = log_parser.analyze_log(str(log_file), threshold=3)
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.ip == "192.0.2.10"
+    assert summary.total_attempts == 3
+    assert summary.users == {"root": 1, "admin": 2}
+    assert summary.first_seen == datetime(2026, 7, 20, 8, 0, 0)
+    assert summary.last_seen == datetime(2026, 7, 20, 8, 0, 10)
+
+@pytest.mark.parametrize(
+    "root_prefix, admin_prefix, expected_time, mixed",
+    [
+        pytest.param("", "", None, False, id="no-timestamps"),
+        pytest.param(
+            "2026-07-20T08:00:00Z ",
+            "2026-07-20T08:00:05 ",
+            None,
+            True,
+            id="mixed-timezones",
+        ),
+        pytest.param(
+            "",
+            "2026-07-20T08:00:05 ",
+            datetime(2026, 7, 20, 8, 0, 5),
+            False,
+            id="one-timestamp",
+        ),
+    ],
+)
+def test_analyze_log_handles_incomplete_dates(
+    tmp_path, root_prefix, admin_prefix, expected_time, mixed,
+):
+    from logsentry import parser as log_parser
+
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        f"{root_prefix}srv sshd[1]: Failed password for root "
+        "from 192.0.2.10 port 45677 ssh2\n"
+        f"{admin_prefix}srv sshd[2]: Failed password for admin "
+        "from 192.0.2.10 port 45678 ssh2\n",
+        encoding="utf-8",
+    )
+
+    summaries = log_parser.analyze_log(str(log_file), threshold=2)
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.total_attempts == 2
+    assert summary.users == {"root": 1, "admin": 1}
+    assert summary.first_seen == expected_time
+    assert summary.last_seen == expected_time
+    assert summary.timestamps_mixed is mixed

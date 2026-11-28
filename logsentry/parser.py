@@ -39,6 +39,16 @@ class LogEvent:
     username: str
     timestamp: Optional[datetime]
 
+@dataclass(frozen=True)
+class IPSummary:
+    """Context for an IP that meets the detection threshold."""
+    ip: str
+    total_attempts: int
+    users: dict[str, int]
+    first_seen: Optional[datetime]
+    last_seen: Optional[datetime]
+    timestamps_mixed: bool = False
+
 
 def is_failed_login(line: str) -> bool:
     """
@@ -301,6 +311,80 @@ def _iter_failed_entries(lines, *, window_mode):
         if event.kind == "failed" and (window_mode or is_failed_login(line)):
             yield line_number, event, replaced
 
+def analyze_log(
+        log_path: str,
+        threshold: int = 5,
+        *,
+        window_seconds: Optional[int] = None,
+) -> list[IPSummary]:
+    """
+    Return global context for IPs meeting the detection threshold.
+
+    Correlated entries count once, using the password-failure event.
+    Events without timestamps contribute to global counts only.
+    Window selection retains the existing detection behavior.
+
+    Raises:
+        ValueError: For invalid parameters or mixed timestamp awareness
+            in window mode.
+        OSError: If the log cannot be opened or read.
+        UnicodeDecodeError: If the log is not valid UTF-8.
+    """
+    if threshold <= 0:
+        raise ValueError("threshold must be positive")
+
+    if window_seconds is not None and window_seconds <= 0:
+        raise ValueError("window_seconds must be positive")
+
+    events_by_ip = defaultdict(dict)
+    with open(log_path, "r", encoding="utf-8") as file:
+        for line_number, event, replaced in _iter_failed_entries(
+            file, window_mode=window_seconds is not None,
+        ):
+            events = events_by_ip[event.ip]
+            if replaced is not None:
+                del events[replaced]
+            events[line_number] = event
+
+    summaries = []
+    for ip, entries in events_by_ip.items():
+        events = list(entries.values())
+        timestamps = [
+            event.timestamp
+            for event in events
+            if event.timestamp is not None
+        ]
+
+        if window_seconds is None:
+            if len(events) < threshold:
+                continue
+        elif not has_burst(timestamps, threshold, window_seconds):
+            continue
+
+        awareness = {
+            timestamp.utcoffset() is not None
+            for timestamp in timestamps
+        }
+        mixed = len(awareness) > 1
+        first_seen = None
+        last_seen = None
+        if timestamps and not mixed:
+            first_seen = min(timestamps)
+            last_seen = max(timestamps)
+
+        summaries.append(
+            IPSummary(
+                ip=ip,
+                total_attempts=len(events),
+                users=dict(Counter(event.username for event in events)),
+                first_seen=first_seen,
+                last_seen=last_seen,
+                timestamps_mixed=mixed,
+            )
+        )
+
+    return summaries
+
 def extract_ips_from_log(
         log_path: str,
         threshold: int = 5,
@@ -329,41 +413,11 @@ def extract_ips_from_log(
         OSError: If the log file cannot be opened or read.
         UnicodeDecodeError: If the log is not valid UTF-8.
     """
-    if threshold <= 0:
-        raise ValueError("threshold must be positive")
-
-    if window_seconds is not None and window_seconds <= 0:
-        raise ValueError("window_seconds must be positive")
-
-    with open(log_path, "r", encoding="utf-8") as file:
-        entries = _iter_failed_entries(
-            file, window_mode=window_seconds is not None,
+    return [
+        summary.ip
+        for summary in analyze_log(
+            log_path,
+            threshold,
+            window_seconds=window_seconds,
         )
-
-        if window_seconds is not None:
-            timestamps_by_ip = defaultdict(dict)
-
-            for line_number, event, replaced in entries:
-                if event.timestamp is None:
-                    continue
-
-                timestamps = timestamps_by_ip[event.ip]
-                if replaced is not None:
-                    del timestamps[replaced]
-                timestamps[line_number] = event.timestamp
-
-            return [
-                ip
-                for ip, timestamps in timestamps_by_ip.items()
-                if has_burst(list(timestamps.values()), threshold, window_seconds)
-            ]
-
-        ip_counts = Counter()
-        for _, event, replaced in entries:
-            if replaced is None:
-                ip_counts[event.ip] += 1
-
-        return [
-            ip for ip, count in ip_counts.items()
-            if count >= threshold
-        ]
+    ]
