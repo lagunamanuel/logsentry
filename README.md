@@ -135,8 +135,17 @@ Supported timestamps:
 
 ### CSV results
 
-The CSV columns are `ip,malicious_engines`.
+The CSV contains one row per detected IP, with these columns:
 
+`ip,malicious_engines,total_attempts,users,first_seen,last_seen,window_start,window_end,window_attempts,window_users`
+
+* `total_attempts` and `users` summarize counted attempts across the entire file.
+* `users` and `window_users` contain JSON objects mapping usernames to attempt counts.
+* `first_seen` and `last_seen` describe dated counted attempts; undated attempts still contribute to global totals. Mixed timezone-aware and naive timestamps leave both fields empty and produce a terminal warning.
+* With `--window`, the window fields describe the most active inclusive interval. Ties select the earliest interval; undated attempts are excluded. Without `--window`, these fields are empty.
+* Dates use ISO 8601. Classic syslog timestamps use the current year.
+* Local context is never sent to VirusTotal.
+* The first two columns are unchanged, but consumers expecting exactly two columns must be updated.
 * `0` means VirusTotal returned a valid malicious-engine count of zero; it does not prove that an IP is safe.
 * `N/A` means the lookup was skipped or a valid count was unavailable.
 * When no IP reaches the detection threshold, no CSV is created or updated.

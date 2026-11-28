@@ -2,9 +2,9 @@ import argparse
 import time
 import os
 import sys
-from logsentry.parser import extract_ips_from_log, is_public_ip
 from logsentry.api import check_ip_virustotal
-
+from logsentry.parser import analyze_log, is_public_ip
+from logsentry.reporter import context_fields
 
 def main() -> None:
     """
@@ -80,7 +80,7 @@ def main() -> None:
     started_at = time.monotonic()
     exported_size = None
     try:
-        ips = extract_ips_from_log(
+        summaries = analyze_log(
             args.log,
             args.threshold,
             window_seconds=args.window,
@@ -93,34 +93,59 @@ def main() -> None:
     except ValueError as exc:
         parser.exit(2, f"[!] Error: {exc}\n")
 
-    print(f"[*] Found {len(ips)} unique IPs.")
+    print(f"[*] Found {len(summaries)} unique IPs.")
 
-    total = len(ips)
+    total = len(summaries)
     results = []
     interrupted = False
 
     try:
-        for index, ip in enumerate(ips):
+        for index, summary in enumerate(summaries):
+            ip = summary.ip
+            context = context_fields(summary)
+
             if args.no_vt:
                 print(f"[*] IP {ip} found (Skipping VirusTotal)")
-                results.append({"ip": ip, "malicious_engines": "N/A"})
+                result = {"ip": ip, "malicious_engines": "N/A"}
             elif not is_public_ip(ip):
                 print(
                     f"[*] IP {ip} is not publicly routable, "
                     "skipping VirusTotal"
                 )
-                results.append({"ip": ip, "malicious_engines": "N/A"})
+                result = {"ip": ip, "malicious_engines": "N/A"}
             else:
                 print(f"\n[*] Checking IP: {ip}...")
                 vt_data = check_ip_virustotal(ip)
                 result = evaluate_vt_data(ip, vt_data)
-                results.append(result)
+
+            result.update(context)
+            results.append(result)
+
+            print(f"[*] Global attempts: {summary.total_attempts}")
+            print(f"[*] Global users: {context['users']}")
+            print(f"[*] First seen: {context['first_seen'] or 'N/A'}")
+            print(f"[*] Last seen: {context['last_seen'] or 'N/A'}")
+
+            if summary.timestamps_mixed:
+                print(
+                    f"[!] Warning: Mixed timestamp awareness for {ip}; "
+                    "global first/last timestamps are unavailable.",
+                    file=sys.stderr,
+                )
+
+            if summary.window is not None:
+                print(f"[*] Window attempts: {summary.window.attempts}")
+                print(f"[*] Window users: {context['window_users']}")
+                print(
+                    f"[*] Window interval: {context['window_start']} "
+                    f"to {context['window_end']}"
+                )
 
             if (
-                index < total - 1
-                and not args.premium
-                and not args.no_vt
-                and is_public_ip(ip)
+                    index < total - 1
+                    and not args.premium
+                    and not args.no_vt
+                    and is_public_ip(ip)
             ):
                 for remaining in range(15, 0, -1):
                     print(
@@ -137,7 +162,6 @@ def main() -> None:
             file=sys.stderr,
         )
     if args.output and results:
-        # Deferred import: reporter is only needed when --output is set
         from logsentry.reporter import export_to_csv
 
         try:
