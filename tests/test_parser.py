@@ -13,6 +13,7 @@ from logsentry.parser import (
 
 )
 
+
 def test_extract_ips_above_threshold(tmp_path):
     """IPs occurring at or above the threshold should be flagged as suspicious."""
     log_file = tmp_path / "test.log"
@@ -112,6 +113,7 @@ def test_is_public_ip_invalid_string():
     """Strings rejected by ipaddress (e.g. leading zeros) should return False, not raise."""
     assert not is_public_ip("001.2.3.4")
 
+
 def test_parse_timestamp_syslog_uses_given_year():
     """Syslog timestamps carry no year, so the provided year should be applied."""
     result = parse_timestamp("Jul 20 08:12:01 srv sshd[1]: Failed password", year=2026)
@@ -156,6 +158,7 @@ def test_parse_timestamp_no_timestamp_returns_none():
 def test_parse_timestamp_invalid_date_returns_none():
     """Impossible dates (e.g. Feb 30) should return None instead of raising."""
     assert parse_timestamp("Feb 30 08:12:01 srv sshd[1]: x", year=2026) is None
+
 
 def test_parse_event_failed_password():
     """A failed password should produce an event with its IP, user and timestamp."""
@@ -272,6 +275,7 @@ def test_parse_event_invalid_ip_returns_none():
 
     assert parse_event(line, year=2026) is None
 
+
 def test_parse_events_reads_authentication_events_in_file_order(tmp_path):
     """Failed and accepted events should retain their order and parsed fields."""
     log_file = tmp_path / "auth.log"
@@ -338,6 +342,7 @@ def test_parse_events_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         parse_events(str(log_file), year=2026)
 
+
 @pytest.mark.parametrize(
     "offsets, threshold, window_seconds, expected",
     [
@@ -358,7 +363,7 @@ def test_parse_events_missing_file_raises(tmp_path):
     ],
 )
 def test_has_burst_detects_time_windows(
-    offsets, threshold, window_seconds, expected,
+        offsets, threshold, window_seconds, expected,
 ):
     """Detect bursts across boundary cases without modifying the input."""
     base = datetime(2026, 7, 20, 8, 0, 0)
@@ -406,6 +411,7 @@ def test_has_burst_rejects_mixed_timezone_awareness():
 
     with pytest.raises(ValueError, match="timezone-aware and naive"):
         has_burst(timestamps, threshold=2, window_seconds=60)
+
 
 def test_extract_ips_window_groups_failures_by_ip(tmp_path):
     """Only IPs independently reaching the threshold should be returned."""
@@ -478,7 +484,7 @@ def test_extract_ips_window_excludes_spread_out_failures(tmp_path):
     ],
 )
 def test_extract_ips_window_rejects_invalid_parameters(
-    tmp_path, threshold, window_seconds,
+        tmp_path, threshold, window_seconds,
 ):
     """Window parameters must be validated even when the log is empty."""
     log_file = tmp_path / "auth.log"
@@ -524,28 +530,28 @@ def test_extract_ips_window_missing_file_raises(tmp_path):
     "message, expected",
     [
         (
-            "10.0.0.10 sshd[1]: "
-            "Failed password for root from 8.8.8.8 port 22 ssh2",
-            ["8.8.8.8"],
+                "10.0.0.10 sshd[1]: "
+                "Failed password for root from 8.8.8.8 port 22 ssh2",
+                ["8.8.8.8"],
         ),
         (
-            "srv sshd[1]: Invalid user 1.1.1.1 from 8.8.8.8 port 22",
-            ["8.8.8.8"],
+                "srv sshd[1]: Invalid user 1.1.1.1 from 8.8.8.8 port 22",
+                ["8.8.8.8"],
         ),
         (
-            "srv sshd[1]: "
-            "Failed password for invalid user 1.1.1.1 "
-            "from 8.8.8.8 port 22 ssh2",
-            ["8.8.8.8"],
+                "srv sshd[1]: "
+                "Failed password for invalid user 1.1.1.1 "
+                "from 8.8.8.8 port 22 ssh2",
+                ["8.8.8.8"],
         ),
         (
-            "srv app[1]: Failed password while contacting 1.1.1.1",
-            [],
+                "srv app[1]: Failed password while contacting 1.1.1.1",
+                [],
         ),
     ],
 )
 def test_extract_ips_counts_only_authentication_source(
-    tmp_path, window_seconds, message, expected,
+        tmp_path, window_seconds, message, expected,
 ):
     """Ignore IPs outside the source field of supported authentication events."""
     log_file = tmp_path / "auth.log"
@@ -580,7 +586,7 @@ def test_extract_ips_counts_each_event_once(tmp_path, window_seconds):
 
 @pytest.mark.parametrize("window_seconds", [None, 60])
 def test_extract_ips_ignores_incomplete_authentication_messages(
-    tmp_path, window_seconds,
+        tmp_path, window_seconds,
 ):
     """A marker and an IP alone should not constitute a supported SSH event."""
     log_file = tmp_path / "auth.log"
@@ -594,6 +600,8 @@ def test_extract_ips_ignores_incomplete_authentication_messages(
         threshold=1,
         window_seconds=window_seconds,
     ) == []
+
+
 @pytest.mark.parametrize(
     "source, expected_ip",
     [
@@ -630,7 +638,7 @@ def test_parse_event_validates_complete_source_address(source, expected_ip):
     ["1.2.3.4.5", "001.2.3.4", "::ffff:8.8.8.8"],
 )
 def test_extract_ips_rejects_invalid_source_tokens(
-    tmp_path, window_seconds, source,
+        tmp_path, window_seconds, source,
 ):
     """Neither detection mode should count malformed or unsupported addresses."""
     log_file = tmp_path / "auth.log"
@@ -646,6 +654,7 @@ def test_extract_ips_rejects_invalid_source_tokens(
         window_seconds=window_seconds,
     ) == []
 
+
 @pytest.mark.parametrize(
     "ip",
     ["224.0.0.0", "224.0.0.1", "239.255.255.250", "239.255.255.255"],
@@ -653,6 +662,8 @@ def test_extract_ips_rejects_invalid_source_tokens(
 def test_is_public_ip_excludes_multicast(ip):
     """Multicast addresses must not be eligible for public-IP lookups."""
     assert not is_public_ip(ip)
+
+
 @pytest.mark.parametrize("threshold", [0, -1])
 def test_extract_ips_rejects_invalid_threshold_without_window(threshold):
     """Validate the threshold before attempting to open the log."""
@@ -661,6 +672,8 @@ def test_extract_ips_rejects_invalid_threshold_without_window(threshold):
             extract_ips_from_log("auth.log", threshold=threshold)
 
     open_log.assert_not_called()
+
+
 @pytest.mark.parametrize("window_seconds", [None, 60])
 def test_extract_ips_counts_invalid_user_pair_once(tmp_path, window_seconds):
     log_file = tmp_path / "auth.log"
@@ -674,6 +687,8 @@ def test_extract_ips_counts_invalid_user_pair_once(tmp_path, window_seconds):
     assert extract_ips_from_log(
         str(log_file), threshold=2, window_seconds=window_seconds,
     ) == []
+
+
 @pytest.mark.parametrize(
     "invalid_suffix, intervening, failures, threshold",
     [
@@ -724,7 +739,7 @@ def test_extract_ips_counts_invalid_user_pair_once(tmp_path, window_seconds):
     ],
 )
 def test_extract_ips_preserves_distinct_failures(
-    tmp_path, invalid_suffix, intervening, failures, threshold,
+        tmp_path, invalid_suffix, intervening, failures, threshold,
 ):
     log_file = tmp_path / "auth.log"
     log_file.write_text(
@@ -738,6 +753,8 @@ def test_extract_ips_preserves_distinct_failures(
     assert extract_ips_from_log(str(log_file), threshold=threshold) == [
         "192.0.2.10",
     ]
+
+
 def test_extract_ips_uses_password_failure_time_for_correlated_pair(tmp_path):
     log_file = tmp_path / "auth.log"
     log_file.write_text(
@@ -752,6 +769,8 @@ def test_extract_ips_uses_password_failure_time_for_correlated_pair(tmp_path):
     assert extract_ips_from_log(
         str(log_file), threshold=2, window_seconds=3,
     ) == []
+
+
 def test_extract_ips_preserves_events_with_oversized_port(tmp_path):
     """Invalid port metadata must neither crash nor enable correlation."""
     log_file = tmp_path / "auth.log"
@@ -767,3 +786,153 @@ def test_extract_ips_preserves_events_with_oversized_port(tmp_path):
     assert extract_ips_from_log(str(log_file), threshold=2) == [
         "192.0.2.10",
     ]
+
+
+def test_analyze_log_summarizes_correlated_attempts(tmp_path):
+    """Summaries must describe counted failures, not raw log entries."""
+    from logsentry import parser as log_parser
+
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        "2026-07-20T08:00:00 srv sshd[1]: "
+        "Failed password for root from 192.0.2.10 port 45677 ssh2\n"
+        "2026-07-20T08:00:01 srv sshd[2]: "
+        "Invalid user admin from 192.0.2.10\n"
+        "2026-07-20T08:00:03 srv sshd[2]: "
+        "Failed password for invalid user admin "
+        "from 192.0.2.10 port 45678 ssh2\n"
+        "2026-07-20T08:00:10 srv sshd[3]: "
+        "Failed password for admin from 192.0.2.10 port 45679 ssh2\n"
+        "2026-07-20T08:00:20 srv sshd[4]: "
+        "Accepted password for root from 192.0.2.10 port 45680 ssh2\n"
+        "2026-07-20T08:00:30 srv sshd[5]: "
+        "Failed password for guest from 192.0.2.20 port 45681 ssh2\n",
+        encoding="utf-8",
+    )
+
+    summaries = log_parser.analyze_log(str(log_file), threshold=3)
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.ip == "192.0.2.10"
+    assert summary.total_attempts == 3
+    assert summary.users == {"root": 1, "admin": 2}
+    assert summary.first_seen == datetime(2026, 7, 20, 8, 0, 0)
+    assert summary.last_seen == datetime(2026, 7, 20, 8, 0, 10)
+    assert summary.window is None
+
+
+@pytest.mark.parametrize(
+    "root_prefix, admin_prefix, expected_time, mixed",
+    [
+        pytest.param("", "", None, False, id="no-timestamps"),
+        pytest.param(
+            "2026-07-20T08:00:00Z ",
+            "2026-07-20T08:00:05 ",
+            None,
+            True,
+            id="mixed-timezones",
+        ),
+        pytest.param(
+            "",
+            "2026-07-20T08:00:05 ",
+            datetime(2026, 7, 20, 8, 0, 5),
+            False,
+            id="one-timestamp",
+        ),
+    ],
+)
+def test_analyze_log_handles_incomplete_dates(
+        tmp_path, root_prefix, admin_prefix, expected_time, mixed,
+):
+    from logsentry import parser as log_parser
+
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        f"{root_prefix}srv sshd[1]: Failed password for root "
+        "from 192.0.2.10 port 45677 ssh2\n"
+        f"{admin_prefix}srv sshd[2]: Failed password for admin "
+        "from 192.0.2.10 port 45678 ssh2\n",
+        encoding="utf-8",
+    )
+
+    summaries = log_parser.analyze_log(str(log_file), threshold=2)
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.total_attempts == 2
+    assert summary.users == {"root": 1, "admin": 1}
+    assert summary.first_seen == expected_time
+    assert summary.last_seen == expected_time
+    assert summary.timestamps_mixed is mixed
+
+
+def test_analyze_log_reports_most_active_window(tmp_path):
+    """Select the densest window, preserving separate global context."""
+    from logsentry import parser as log_parser
+
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        "2026-07-20T08:11:00 srv sshd[5]: Failed password for admin "
+        "from 192.0.2.10 port 45005 ssh2\n"
+        "2026-07-20T08:00:00 srv sshd[1]: Failed password for root "
+        "from 192.0.2.10 port 45001 ssh2\n"
+        "2026-07-20T08:10:30 srv sshd[4]: Failed password for guest "
+        "from 192.0.2.10 port 45004 ssh2\n"
+        "2026-07-20T08:00:10 srv sshd[2]: Failed password for root "
+        "from 192.0.2.10 port 45002 ssh2\n"
+        "2026-07-20T08:10:00 srv sshd[3]: Failed password for admin "
+        "from 192.0.2.10 port 45003 ssh2\n"
+        "srv sshd[6]: Failed password for root "
+        "from 192.0.2.10 port 45006 ssh2\n",
+        encoding="utf-8",
+    )
+
+    summaries = log_parser.analyze_log(
+        str(log_file), threshold=2, window_seconds=60,
+    )
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.total_attempts == 6
+    assert summary.users == {"root": 3, "admin": 2, "guest": 1}
+    assert summary.first_seen == datetime(2026, 7, 20, 8, 0, 0)
+    assert summary.last_seen == datetime(2026, 7, 20, 8, 11, 0)
+
+    assert summary.window is not None
+    assert summary.window.start == datetime(2026, 7, 20, 8, 10, 0)
+    assert summary.window.end == datetime(2026, 7, 20, 8, 11, 0)
+    assert summary.window.attempts == 3
+    assert summary.window.users == {"admin": 2, "guest": 1}
+
+
+def test_analyze_log_prefers_earliest_window_after_correlation(tmp_path):
+    from logsentry import parser as log_parser
+
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        "2026-07-20T08:10:00 srv sshd[3]: Failed password for guest "
+        "from 192.0.2.10 port 45003 ssh2\n"
+        "2026-07-20T08:10:10 srv sshd[4]: Failed password for guest "
+        "from 192.0.2.10 port 45004 ssh2\n"
+        "2026-07-20T08:00:00 srv sshd[1]: Invalid user admin "
+        "from 192.0.2.10\n"
+        "2026-07-20T08:00:02 srv sshd[1]: Failed password for invalid user "
+        "admin from 192.0.2.10 port 45001 ssh2\n"
+        "2026-07-20T08:00:04 srv sshd[2]: Failed password for root "
+        "from 192.0.2.10 port 45002 ssh2\n",
+        encoding="utf-8",
+    )
+
+    summaries = log_parser.analyze_log(
+        str(log_file), threshold=2, window_seconds=10,
+    )
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.total_attempts == 4
+    assert summary.window is not None
+    assert summary.window.start == datetime(2026, 7, 20, 8, 0, 2)
+    assert summary.window.end == datetime(2026, 7, 20, 8, 0, 4)
+    assert summary.window.attempts == 2
+    assert summary.window.users == {"admin": 1, "root": 1}

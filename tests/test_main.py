@@ -1,11 +1,27 @@
 from unittest.mock import patch
-
+from logsentry.parser import IPSummary
 import pytest
 import requests
 from logsentry.main import evaluate_vt_data, main
 from unittest.mock import Mock, patch
+import csv
 
-
+def _summary(ip):
+    """A selected IP with minimal local context for CLI-only tests."""
+    return IPSummary(
+        ip=ip,
+        total_attempts=1,
+        users={"root": 1},
+        first_seen=None,
+        last_seen=None,
+    )
+def _csv_ip_results(path):
+    """Read IP and VT results independently of additional context columns."""
+    with path.open(encoding="utf-8", newline="") as file:
+        return [
+            (row["ip"], row["malicious_engines"])
+            for row in csv.DictReader(file)
+        ]
 @pytest.mark.parametrize(
     "extra_args, threshold, window_seconds",
     [
@@ -14,6 +30,7 @@ from unittest.mock import Mock, patch
         (["-t", "3", "-w", "60"], 3, 60),
     ],
 )
+
 def test_main_passes_detection_parameters(
         monkeypatch, capsys, extra_args, threshold, window_seconds,
 ):
@@ -26,8 +43,8 @@ def test_main_passes_detection_parameters(
 
     with (
         patch(
-            "logsentry.main.extract_ips_from_log",
-            return_value=["1.2.3.4"],
+            "logsentry.main.analyze_log",
+            return_value=[_summary("1.2.3.4")],
         ) as extract,
         patch("logsentry.main.check_ip_virustotal") as check_vt,
     ):
@@ -85,7 +102,7 @@ def test_main_rejects_invalid_window_arguments(
         ["logsentry", "-l", "auth.log", "--no-vt"] + extra_args,
     )
 
-    with patch("logsentry.main.extract_ips_from_log") as extract:
+    with patch("logsentry.main.analyze_log") as extract:
         with pytest.raises(SystemExit) as exc:
             main()
 
@@ -103,7 +120,7 @@ def test_main_reports_incompatible_timestamps(monkeypatch, capsys):
     message = "Cannot mix timezone-aware and naive timestamps"
 
     with patch(
-            "logsentry.main.extract_ips_from_log",
+            "logsentry.main.analyze_log",
             side_effect=ValueError(message),
     ):
         with pytest.raises(SystemExit) as exc:
@@ -160,9 +177,8 @@ def test_main_local_scan_and_csv(
         main()
 
     check_vt.assert_not_called()
-    assert output_file.read_text().splitlines() == [
-        "ip,malicious_engines",
-        *[f"{ip},N/A" for ip in expected_ips],
+    assert _csv_ip_results(output_file) == [
+        (ip, "N/A") for ip in expected_ips
     ]
     captured = capsys.readouterr()
     assert f"Found {len(expected_ips)} unique IPs." in captured.out
@@ -255,9 +271,8 @@ def test_main_exports_failed_vt_lookup_as_unavailable(tmp_path, monkeypatch):
         main()
 
     check_vt.assert_called_once_with("8.8.8.8")
-    assert output_file.read_text().splitlines() == [
-        "ip,malicious_engines",
-        "8.8.8.8,N/A",
+    assert _csv_ip_results(output_file) == [
+        ("8.8.8.8", "N/A"),
     ]
 
 
@@ -303,10 +318,9 @@ def test_main_continues_after_vt_timeout(tmp_path, monkeypatch):
         main()
 
     assert mock_get.call_count == 2
-    assert output_file.read_text().splitlines() == [
-        "ip,malicious_engines",
-        "8.8.8.8,N/A",
-        "1.1.1.1,0",
+    assert _csv_ip_results(output_file) == [
+        ("8.8.8.8", "N/A"),
+        ("1.1.1.1", "0"),
     ]
 
 
@@ -350,11 +364,10 @@ def test_main_skips_multicast_but_keeps_csv_rows(tmp_path, monkeypatch):
 
     check_vt.assert_called_once_with("8.8.8.8")
     sleep.assert_not_called()
-    assert output_file.read_text().splitlines() == [
-        "ip,malicious_engines",
-        "224.0.0.1,N/A",
-        "239.255.255.250,N/A",
-        "8.8.8.8,0",
+    assert _csv_ip_results(output_file) == [
+        ("224.0.0.1", "N/A"),
+        ("239.255.255.250", "N/A"),
+        ("8.8.8.8", "0"),
     ]
 
 
@@ -402,7 +415,7 @@ def test_main_rejects_output_pointing_to_input(
     monkeypatch.setattr("sys.argv", argv)
 
     with (
-        patch("logsentry.main.extract_ips_from_log") as extract,
+        patch("logsentry.main.analyze_log") as extract,
         patch("logsentry.main.check_ip_virustotal") as check_vt,
         patch("logsentry.reporter.export_to_csv") as export,
     ):
@@ -432,7 +445,7 @@ def test_main_rejects_invalid_threshold_without_window(
     )
 
     with (
-        patch("logsentry.main.extract_ips_from_log") as extract,
+        patch("logsentry.main.analyze_log") as extract,
         patch("logsentry.main.check_ip_virustotal") as check_vt,
     ):
         with pytest.raises(SystemExit) as exc:
@@ -456,7 +469,7 @@ def test_main_rejects_missing_vt_api_key(monkeypatch, capsys):
     )
 
     with (
-        patch("logsentry.main.extract_ips_from_log") as extract,
+        patch("logsentry.main.analyze_log") as extract,
         patch("logsentry.main.check_ip_virustotal") as check_vt,
     ):
         with pytest.raises(SystemExit) as exc:
@@ -507,6 +520,7 @@ def test_main_reports_log_read_errors(
     assert "[!] Error: Cannot read log file 'auth.log':" in captured.err
     assert str(error) in captured.err
     assert "Found " not in captured.out
+
 def test_main_reports_csv_write_failure(monkeypatch, capsys):
     """A failed export must exit unsuccessfully without announcing success."""
     monkeypatch.setattr(
@@ -516,8 +530,8 @@ def test_main_reports_csv_write_failure(monkeypatch, capsys):
 
     with (
         patch(
-            "logsentry.main.extract_ips_from_log",
-            return_value=["8.8.8.8"],
+            "logsentry.main.analyze_log",
+            return_value=[_summary("8.8.8.8")],
         ),
         patch(
             "logsentry.reporter.export_to_csv",
@@ -530,7 +544,18 @@ def test_main_reports_csv_write_failure(monkeypatch, capsys):
 
     assert exc.value.code == 1
     export.assert_called_once_with(
-        [{"ip": "8.8.8.8", "malicious_engines": "N/A"}],
+        [{
+            "ip": "8.8.8.8",
+            "malicious_engines": "N/A",
+            "total_attempts": 1,
+            "users": '{"root": 1}',
+            "first_seen": "",
+            "last_seen": "",
+            "window_start": "",
+            "window_end": "",
+            "window_attempts": "",
+            "window_users": "",
+        }],
         "results.csv",
     )
     check_vt.assert_not_called()
@@ -568,8 +593,8 @@ def test_main_saves_completed_results_when_interrupted(
 
     with (
         patch(
-            "logsentry.main.extract_ips_from_log",
-            return_value=["8.8.8.8", "1.1.1.1"],
+            "logsentry.main.analyze_log",
+            return_value=[_summary("8.8.8.8"), _summary("1.1.1.1")],
         ),
         patch(
             "logsentry.main.check_ip_virustotal",
@@ -594,9 +619,8 @@ def test_main_saves_completed_results_when_interrupted(
             pytest.fail("Cancellation must exit with status 130")
 
     check_vt.assert_called_once_with("8.8.8.8")
-    assert output_file.read_text(encoding="utf-8").splitlines() == [
-        "ip,malicious_engines",
-        "8.8.8.8,0",
+    assert _csv_ip_results(output_file) == [
+        ("8.8.8.8", "0"),
     ]
     captured = capsys.readouterr()
     assert "[*] Elapsed time: 0:01:05" in captured.out
@@ -623,7 +647,7 @@ def test_main_interrupt_without_output_exits_130(monkeypatch):
     }
 
     with (
-        patch("logsentry.main.extract_ips_from_log", return_value=["8.8.8.8", "1.1.1.1"]),
+        patch("logsentry.main.analyze_log", return_value=[_summary("8.8.8.8"), _summary("1.1.1.1")]),
         patch("logsentry.main.check_ip_virustotal", return_value=vt_data) as check_vt,
         patch("logsentry.main.time.sleep", side_effect=KeyboardInterrupt),
     ):
@@ -652,7 +676,7 @@ def test_second_interrupt_during_csv_export_propagates(
     }
 
     with (
-        patch("logsentry.main.extract_ips_from_log", return_value=["8.8.8.8", "1.1.1.1"]),
+        patch("logsentry.main.analyze_log", return_value=[_summary("8.8.8.8"), _summary("1.1.1.1")]),
         patch("logsentry.main.check_ip_virustotal", return_value=vt_data),
         patch("logsentry.main.time.sleep", side_effect=KeyboardInterrupt),
         patch(
@@ -664,6 +688,91 @@ def test_second_interrupt_during_csv_export_propagates(
             main()
 
     export.assert_called_once_with(
-        [{"ip": "8.8.8.8", "malicious_engines": 0}],
+        [{
+            "ip": "8.8.8.8",
+            "malicious_engines": 0,
+            "total_attempts": 1,
+            "users": '{"root": 1}',
+            "first_seen": "",
+            "last_seen": "",
+            "window_start": "",
+            "window_end": "",
+            "window_attempts": "",
+            "window_users": "",
+        }],
         str(output_file),
     )
+@pytest.mark.parametrize(
+    "vt_data, expected_engines",
+    [
+        pytest.param(
+            {"data": {"attributes": {"last_analysis_stats": {"malicious": 0}}}},
+            "0",
+            id="vt-success",
+        ),
+        pytest.param({}, "N/A", id="vt-unavailable"),
+    ],
+)
+def test_main_exports_context_without_changing_vt_lookup(
+    tmp_path, monkeypatch, capsys, vt_data, expected_engines,
+):
+    import csv
+    import json
+
+    log_file = tmp_path / "auth.log"
+    output_file = tmp_path / "results.csv"
+    log_file.write_text(
+        "2026-07-20T08:00:00 srv sshd[1]: Failed password for root "
+        "from 8.8.8.8 port 45001 ssh2\n"
+        "2026-07-20T08:00:01 srv sshd[2]: Invalid user admin from 8.8.8.8\n"
+        "2026-07-20T08:00:03 srv sshd[2]: Failed password for invalid user "
+        "admin from 8.8.8.8 port 45002 ssh2\n"
+        "2026-07-20T08:00:10 srv sshd[3]: Failed password for root "
+        "from 8.8.8.8 port 45003 ssh2\n"
+        "2026-07-20T08:10:00 srv sshd[4]: Failed password for guest "
+        "from 8.8.8.8 port 45004 ssh2\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VT_API_KEY", "fake_key")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "logsentry",
+            "-l", str(log_file),
+            "-t", "3",
+            "-w", "60",
+            "-o", str(output_file),
+        ],
+    )
+
+    with (
+        patch(
+            "logsentry.main.check_ip_virustotal",
+            return_value=vt_data,
+        ) as check_vt,
+        patch("logsentry.main.time.sleep") as sleep,
+    ):
+        main()
+
+    check_vt.assert_called_once_with("8.8.8.8")
+    sleep.assert_not_called()
+
+    with output_file.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["ip"] == "8.8.8.8"
+    assert row["malicious_engines"] == expected_engines
+    assert row["total_attempts"] == "4"
+    assert json.loads(row["users"]) == {"root": 2, "admin": 1, "guest": 1}
+    assert row["first_seen"] == "2026-07-20T08:00:00"
+    assert row["last_seen"] == "2026-07-20T08:10:00"
+    assert row["window_start"] == "2026-07-20T08:00:00"
+    assert row["window_end"] == "2026-07-20T08:00:10"
+    assert row["window_attempts"] == "3"
+    assert json.loads(row["window_users"]) == {"root": 2, "admin": 1}
+
+    captured = capsys.readouterr()
+    assert "Global attempts: 4" in captured.out
+    assert "Window attempts: 3" in captured.out

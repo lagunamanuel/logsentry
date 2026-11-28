@@ -23,4 +23,7 @@ def test_export_to_csv_empty_data(tmp_path):
     export_to_csv([], str(output_file))
 
     content = output_file.read_text()
-    assert content.strip() == "ip,malicious_engines"
+    assert content.strip() == (
+        "ip,malicious_engines,total_attempts,users,first_seen,last_seen,"
+        "window_start,window_end,window_attempts,window_users"
+    )

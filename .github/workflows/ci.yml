@@ -72,7 +72,7 @@ jobs:
           cd "$work_dir"
           for attempt in {1..5}; do
             printf '%s\n' \
-              "Jul 20 08:00:00 srv sshd[$attempt]: Failed password for root from 1.1.1.1 port 45678 ssh2"
+              "2026-07-20T08:00:00 srv sshd[$attempt]: Failed password for root from 1.1.1.1 port 45678 ssh2"
           done > test.log
 
           "$RUNNER_TEMP/smoke-env/bin/python" -I -c \
@@ -82,8 +82,33 @@ jobs:
           "$RUNNER_TEMP/smoke-env/bin/logsentry" \
             -l test.log --no-vt -o results.csv
 
-          "$RUNNER_TEMP/smoke-env/bin/python" -I -c \
-            'from pathlib import Path; assert Path("results.csv").read_text() == "ip,malicious_engines\n1.1.1.1,N/A\n"'
+          "$RUNNER_TEMP/smoke-env/bin/python" -I -c '
+          import csv
+          import json
+
+          with open("results.csv", encoding="utf-8", newline="") as file:
+              reader = csv.DictReader(file)
+              assert reader.fieldnames == [
+                  "ip", "malicious_engines", "total_attempts", "users",
+                  "first_seen", "last_seen", "window_start", "window_end",
+                  "window_attempts", "window_users",
+              ]
+              rows = list(reader)
+
+          assert len(rows) == 1
+          row = rows[0]
+          assert row["ip"] == "1.1.1.1"
+          assert row["malicious_engines"] == "N/A"
+          assert row["total_attempts"] == "5"
+          assert json.loads(row["users"]) == {"root": 5}
+          assert row["first_seen"] == "2026-07-20T08:00:00"
+          assert row["last_seen"] == "2026-07-20T08:00:00"
+          for field in (
+              "window_start", "window_end",
+              "window_attempts", "window_users",
+          ):
+              assert row[field] == "", (field, row[field])
+          '
 
       - name: Upload distribution artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
