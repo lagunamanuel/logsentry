@@ -9,8 +9,6 @@ from dataclasses import dataclass
 # Markers that identify a failed SSH authentication attempt in auth logs
 FAILED_LOGIN_MARKERS = ("Failed password", "Invalid user")
 
-
-
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -31,6 +29,7 @@ EVENT_PATTERN = re.compile(
     r'(?P<username>\S+) from (?P<ip>\S+)'
 )
 
+
 @dataclass(frozen=True)
 class LogEvent:
     """A parsed SSH authentication event."""
@@ -38,6 +37,16 @@ class LogEvent:
     kind: str  # "failed" or "accepted"
     username: str
     timestamp: Optional[datetime]
+
+
+@dataclass(frozen=True)
+class WindowSummary:
+    """Counted failures in the selected time window."""
+    start: datetime
+    end: datetime
+    attempts: int
+    users: dict[str, int]
+
 
 @dataclass(frozen=True)
 class IPSummary:
@@ -48,6 +57,7 @@ class IPSummary:
     first_seen: Optional[datetime]
     last_seen: Optional[datetime]
     timestamps_mixed: bool = False
+    window: Optional[WindowSummary] = None
 
 
 def is_failed_login(line: str) -> bool:
@@ -81,6 +91,7 @@ def is_public_ip(ip: str) -> bool:
         return address.is_global and not address.is_multicast
     except ValueError:
         return False
+
 
 def parse_timestamp(line: str, year: Optional[int] = None) -> Optional[datetime]:
     """
@@ -229,6 +240,7 @@ def has_burst(
 
     return False
 
+
 # Match the SSH process after a supported timestamp.
 _SSH_PROCESS = re.compile(r"\s+(\S+) sshd\[(\d+)\]:\s+")
 _SOURCE_PORT = re.compile(r"\s+port (\S+)")
@@ -273,43 +285,84 @@ def _iter_failed_entries(lines, *, window_mode):
             if port_match is not None:
                 raw_port = port_match.group(1)
                 valid_port = (
-                    1 <= len(raw_port) <= 5
-                    and raw_port.isascii()
-                    and raw_port.isdecimal()
+                        1 <= len(raw_port) <= 5
+                        and raw_port.isascii()
+                        and raw_port.isdecimal()
                 )
                 if valid_port:
                     port = int(raw_port)
                     valid_port = 1 <= port <= 65535
 
             if (
-                valid_port
-                and message.startswith("Invalid user ")
-                and event.timestamp is not None
+                    valid_port
+                    and message.startswith("Invalid user ")
+                    and event.timestamp is not None
             ):
                 pending[key] = (line_number, event, port)
             elif (
-                valid_port
-                and previous is not None
-                and message.startswith("Failed password for invalid user ")
-                and event.timestamp is not None
+                    valid_port
+                    and previous is not None
+                    and message.startswith("Failed password for invalid user ")
+                    and event.timestamp is not None
             ):
                 prior_line, prior_event, prior_port = previous
                 prior_time = prior_event.timestamp
                 current_time = event.timestamp
 
                 if (
-                    prior_event.ip == event.ip
-                    and prior_event.username == event.username
-                    and (prior_port is None or port is None or prior_port == port)
-                    and (prior_time.utcoffset() is None)
-                    == (current_time.utcoffset() is None)
-                    and timedelta(0) <= current_time - prior_time
-                    <= timedelta(seconds=_INVALID_USER_MATCH_SECONDS)
+                        prior_event.ip == event.ip
+                        and prior_event.username == event.username
+                        and (prior_port is None or port is None or prior_port == port)
+                        and (prior_time.utcoffset() is None)
+                        == (current_time.utcoffset() is None)
+                        and timedelta(0) <= current_time - prior_time
+                        <= timedelta(seconds=_INVALID_USER_MATCH_SECONDS)
                 ):
                     replaced = prior_line
 
         if event.kind == "failed" and (window_mode or is_failed_login(line)):
             yield line_number, event, replaced
+
+
+def _most_active_window(
+        events: list[LogEvent],
+        window_seconds: int,
+) -> Optional[WindowSummary]:
+    """Select the densest window, preferring the earliest on ties.
+
+    The caller validates duration and timestamp compatibility.
+    """
+    ordered = sorted(
+        (event for event in events if event.timestamp is not None),
+        key=lambda event: event.timestamp,
+    )
+    if not ordered:
+        return None
+
+    duration = timedelta(seconds=window_seconds)
+    left = 0
+    best_left = 0
+    best_right = 0
+    best_count = 0
+
+    for right, event in enumerate(ordered):
+        while event.timestamp - ordered[left].timestamp > duration:
+            left += 1
+
+        count = right - left + 1
+        if count > best_count:
+            best_left = left
+            best_right = right
+            best_count = count
+
+    selected = ordered[best_left:best_right + 1]
+    return WindowSummary(
+        start=selected[0].timestamp,
+        end=selected[-1].timestamp,
+        attempts=best_count,
+        users=dict(Counter(event.username for event in selected)),
+    )
+
 
 def analyze_log(
         log_path: str,
@@ -322,7 +375,8 @@ def analyze_log(
 
     Correlated entries count once, using the password-failure event.
     Events without timestamps contribute to global counts only.
-    Window selection retains the existing detection behavior.
+    Window mode selects the densest interval, preferring the earliest
+    on ties, without changing the detection threshold.
 
     Raises:
         ValueError: For invalid parameters or mixed timestamp awareness
@@ -339,7 +393,7 @@ def analyze_log(
     events_by_ip = defaultdict(dict)
     with open(log_path, "r", encoding="utf-8") as file:
         for line_number, event, replaced in _iter_failed_entries(
-            file, window_mode=window_seconds is not None,
+                file, window_mode=window_seconds is not None,
         ):
             events = events_by_ip[event.ip]
             if replaced is not None:
@@ -355,17 +409,25 @@ def analyze_log(
             if event.timestamp is not None
         ]
 
-        if window_seconds is None:
-            if len(events) < threshold:
-                continue
-        elif not has_burst(timestamps, threshold, window_seconds):
-            continue
-
         awareness = {
             timestamp.utcoffset() is not None
             for timestamp in timestamps
         }
         mixed = len(awareness) > 1
+        window = None
+
+        if window_seconds is None:
+            if len(events) < threshold:
+                continue
+        else:
+            if mixed:
+                raise ValueError(
+                    "Cannot mix timezone-aware and naive timestamps"
+                )
+
+            window = _most_active_window(events, window_seconds)
+            if window is None or window.attempts < threshold:
+                continue
         first_seen = None
         last_seen = None
         if timestamps and not mixed:
@@ -380,10 +442,12 @@ def analyze_log(
                 first_seen=first_seen,
                 last_seen=last_seen,
                 timestamps_mixed=mixed,
+                window=window,
             )
         )
 
     return summaries
+
 
 def extract_ips_from_log(
         log_path: str,
