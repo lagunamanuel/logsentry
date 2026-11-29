@@ -6,7 +6,8 @@ import argparse
 import os
 import sys
 
-from logsentry.terminal import colorize, detect_terminal, render_banner
+from logsentry.branding import render_banner
+from logsentry.terminal import colorize, detect_terminal
 
 
 class LogSentryArgumentParser(argparse.ArgumentParser):

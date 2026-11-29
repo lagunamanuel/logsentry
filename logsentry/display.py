@@ -6,15 +6,14 @@ import os
 import sys
 from typing import Optional, TextIO
 
+from logsentry.boxes import render_box_field, render_ip_context
+from logsentry.branding import render_banner
 from logsentry.parser import IPSummary
 from logsentry.terminal import (
     StatusSpinner,
     TerminalCapabilities,
     colorize,
     detect_terminal,
-    render_banner,
-    render_box_field,
-    render_ip_context,
 )
 
 
