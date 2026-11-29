@@ -45,6 +45,8 @@ def test_detect_terminal_respects_output_capabilities(
 
 def test_status_spinner_stops_when_processing_is_interrupted(monkeypatch):
     monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("LINES", "24")
 
     class TerminalStream(io.StringIO):
         def isatty(self):
