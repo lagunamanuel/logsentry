@@ -289,7 +289,7 @@ def test_main_exports_failed_vt_lookup_as_unavailable(tmp_path, monkeypatch):
     ) as check_vt:
         main()
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     assert _csv_ip_results(output_file) == [
         ("8.8.8.8", "N/A"),
     ]
@@ -381,7 +381,7 @@ def test_main_skips_multicast_but_keeps_csv_rows(tmp_path, monkeypatch):
     ):
         main()
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     sleep.assert_not_called()
     assert _csv_ip_results(output_file) == [
         ("224.0.0.1", "N/A"),
@@ -637,7 +637,7 @@ def test_main_saves_completed_results_when_interrupted(
         else:
             pytest.fail("Cancellation must exit with status 130")
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     assert _csv_ip_results(output_file) == [
         ("8.8.8.8", "0"),
     ]
@@ -674,7 +674,7 @@ def test_main_interrupt_without_output_exits_130(monkeypatch):
             main()
 
     assert exc.value.code == 130
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
 
 
 def test_second_interrupt_during_csv_export_propagates(
@@ -773,7 +773,7 @@ def test_main_exports_context_without_changing_vt_lookup(
     ):
         main()
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     sleep.assert_not_called()
 
     with output_file.open(encoding="utf-8", newline="") as file:
@@ -840,3 +840,77 @@ def test_main_redirected_output_has_no_decorative_banner(
     assert "__..---..__" not in output
     assert "/ ___|" not in output
     assert "\x1b" not in output
+
+@pytest.mark.parametrize("premium", [False, True])
+def test_main_displays_vt_inside_boxes_and_preserves_delays(
+    monkeypatch, capsys, premium,
+):
+    from unittest.mock import call
+
+    monkeypatch.setenv("VT_API_KEY", "fake_key")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: False)
+
+    argv = ["logsentry", "-l", "auth.log", "-t", "1"]
+    if premium:
+        argv.append("--premium")
+    monkeypatch.setattr("sys.argv", argv)
+
+    def response(malicious):
+        return {
+            "data": {
+                "attributes": {
+                    "last_analysis_stats": {"malicious": malicious},
+                },
+            },
+        }
+
+    with (
+        patch(
+            "logsentry.main.analyze_log",
+            return_value=[_summary("8.8.8.8"), _summary("1.1.1.1")],
+        ),
+        patch(
+            "logsentry.main.check_ip_virustotal",
+            side_effect=[response(0), response(3)],
+        ) as check_vt,
+        patch("logsentry.main.time.sleep") as sleep,
+    ):
+        main()
+
+    assert check_vt.call_args_list == [
+        call("8.8.8.8", quiet=True),
+        call("1.1.1.1", quiet=True),
+    ]
+
+    if premium:
+        sleep.assert_not_called()
+    else:
+        assert sleep.call_args_list == [call(1)] * 15
+
+    output = capsys.readouterr().out
+    lines = output.splitlines()
+
+    for ip, expected in [
+        ("8.8.8.8", "0 engines flagged"),
+        ("1.1.1.1", "3 engines flagged"),
+    ]:
+        start = next(
+            index for index, line in enumerate(lines)
+            if f"[IP] {ip}" in line
+        )
+        end = next(
+            index for index in range(start + 1, len(lines))
+            if lines[index].startswith("+")
+        )
+        box = "\n".join(lines[start:end + 1])
+
+        assert any(
+            "VirusTotal" in line and expected in line
+            for line in box.splitlines()
+        )
+
+    assert output.count("[IP] 8.8.8.8") == 1
+    assert output.count("[IP] 1.1.1.1") == 1
+    assert "\x1b" not in output
+    assert "\r" not in output
+    assert "VirusTotal: clean" not in output

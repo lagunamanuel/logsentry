@@ -228,32 +228,83 @@ def main() -> None:
         for index, summary in enumerate(summaries):
             ip = summary.ip
             context = context_fields(summary)
+            box_options = {
+                "use_unicode": capabilities.use_unicode,
+                "use_color": capabilities.use_color,
+            }
+            local_box = render_ip_context(summary, **box_options)
+            local_lines = local_box.splitlines()
+            query_vt = not args.no_vt and is_public_ip(ip)
+
             print()
-            print(
-                render_ip_context(
-                    summary,
-                    use_unicode=capabilities.use_unicode,
-                    use_color=capabilities.use_color,
-                ),
-                flush=True,
-            )
 
             if args.no_vt:
+                print(local_box, flush=True)
                 result = {"ip": ip, "malicious_engines": "N/A"}
-            elif not is_public_ip(ip):
+
+            elif not query_vt:
                 print(
-                    f"[*] IP {ip} is not publicly routable, "
-                    "skipping VirusTotal"
+                    render_ip_context(
+                        summary,
+                        vt_status="N/A - non-public IP",
+                        **box_options,
+                    ),
+                    flush=True,
                 )
                 result = {"ip": ip, "malicious_engines": "N/A"}
+
             else:
-                print(f"\n[*] Checking IP: {ip}...")
-                vt_data = check_ip_virustotal(ip)
-                result = evaluate_vt_data(ip, vt_data)
+                pending_box = render_ip_context(
+                    summary,
+                    vt_status="Querying...",
+                    **box_options,
+                )
+
+                # Keep the box open while the lookup is running.
+                print(
+                    "\n".join(pending_box.splitlines()[:-2]),
+                    flush=True,
+                )
+
+                try:
+                    vt_data = check_ip_virustotal(ip, quiet=True)
+                    result = evaluate_vt_data(ip, vt_data, quiet=True)
+                except KeyboardInterrupt:
+                    interrupted_box = render_ip_context(
+                        summary,
+                        vt_status="Interrupted - not exported",
+                        **box_options,
+                    )
+                    print(
+                        "\n".join(
+                            interrupted_box.splitlines()[len(local_lines) - 1:]
+                        ),
+                        flush=True,
+                    )
+                    raise
+
+                malicious = result["malicious_engines"]
+                status = (
+                    "N/A - valid data unavailable"
+                    if malicious == "N/A"
+                    else f"{malicious} engines flagged"
+                )
+                completed_box = render_ip_context(
+                    summary,
+                    vt_status=status,
+                    **box_options,
+                )
+
+                # Append the result and close the existing box.
+                print(
+                    "\n".join(
+                        completed_box.splitlines()[len(local_lines) - 1:]
+                    ),
+                    flush=True,
+                )
 
             result.update(context)
             results.append(result)
-
 
             if summary.timestamps_mixed:
                 print(
@@ -262,22 +313,34 @@ def main() -> None:
                     file=sys.stderr,
                 )
 
-
-
             if (
-                    index < total - 1
-                    and not args.premium
-                    and not args.no_vt
-                    and is_public_ip(ip)
+                index < total - 1
+                and not args.premium
+                and query_vt
             ):
-                for remaining in range(15, 0, -1):
+                interactive = (
+                    sys.stdout.isatty()
+                    and os.environ.get("TERM") != "dumb"
+                )
+
+                if not interactive:
                     print(
-                        f"\r[!] Rate limit: waiting {remaining}s...",
-                        end="",
+                        "[WAIT] Waiting 15s before the next VirusTotal lookup.",
                         flush=True,
                     )
+
+                for remaining in range(15, 0, -1):
+                    if interactive:
+                        print(
+                            f"\r[WAIT] Next VirusTotal lookup in "
+                            f"{remaining:2d}s...",
+                            end="",
+                            flush=True,
+                        )
                     time.sleep(1)
-                print()
+
+                if interactive:
+                    print()
     except KeyboardInterrupt:
         interrupted = True
         print(
@@ -323,7 +386,12 @@ def main() -> None:
         raise SystemExit(130)
 
 
-def evaluate_vt_data(ip: str, vt_data: dict) -> dict:
+def evaluate_vt_data(
+    ip: str,
+    vt_data: dict,
+    *,
+    quiet: bool = False,
+) -> dict:
     """
     Evaluates a VirusTotal response and returns a reporting summary.
 
@@ -332,7 +400,8 @@ def evaluate_vt_data(ip: str, vt_data: dict) -> dict:
 
     Args:
         ip (str): The IP address that was checked.
-        vt_data (dict): The JSON response payload from VirusTotal.
+        vt_data (dict): The VirusTotal response payload.
+        quiet (bool): Suppress messages when the caller handles presentation.
 
     Returns:
         dict: A summary with 'ip' and 'malicious_engines' keys.
@@ -343,20 +412,25 @@ def evaluate_vt_data(ip: str, vt_data: dict) -> dict:
         malicious = None
 
     if (
-            not isinstance(malicious, int)
-            or isinstance(malicious, bool)
-            or malicious < 0
+        not isinstance(malicious, int)
+        or isinstance(malicious, bool)
+        or malicious < 0
     ):
-        print(f"[!] Error: Could not retrieve valid VirusTotal data for {ip}")
+        if not quiet:
+            print(
+                f"[!] Error: Could not retrieve valid "
+                f"VirusTotal data for {ip}"
+            )
         return {"ip": ip, "malicious_engines": "N/A"}
 
-    if malicious > 0:
-        print(
-            f"[!] Suspicious IP detected: {ip} -> "
-            f"VirusTotal: {malicious} engines flagged as malicious"
-        )
-    else:
-        print(f"[-] IP {ip} -> VirusTotal: clean")
+    if not quiet:
+        if malicious > 0:
+            print(
+                f"[!] Suspicious IP detected: {ip} -> "
+                f"VirusTotal: {malicious} engines flagged as malicious"
+            )
+        else:
+            print(f"[-] IP {ip} -> VirusTotal: clean")
 
     return {"ip": ip, "malicious_engines": malicious}
 

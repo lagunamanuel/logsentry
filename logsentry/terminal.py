@@ -8,8 +8,8 @@ import textwrap
 from logsentry.parser import IPSummary
 import os
 from dataclasses import dataclass
-from typing import TextIO
 from importlib.metadata import PackageNotFoundError, version
+from typing import Optional, TextIO
 
 @dataclass(frozen=True)
 class TerminalCapabilities:
@@ -135,6 +135,7 @@ def render_ip_context(
     width: int = 72,
     use_unicode: bool = True,
     use_color: bool = False,
+    vt_status: Optional[str] = None,
 ) -> str:
     """
     Renders local authentication context inside a fixed-width box.
@@ -144,13 +145,15 @@ def render_ip_context(
     without truncating them.
 
     Applies optional IP highlighting after calculating the box layout.
-    Does not print output or include VirusTotal status or API calls.
+    Optionally includes a supplied VirusTotal status.
+    Does not print output or make API calls.
 
     Args:
         summary (IPSummary): Local authentication summary for one IP.
         width (int): Total box width, including borders.
         use_unicode (bool): Use Unicode borders instead of ASCII.
         use_color (bool): Highlight the IP using ANSI yellow.
+        vt_status (Optional[str]): Status to display, or None to omit it.
 
     Returns:
         str: Multiline box containing the local context.
@@ -219,6 +222,10 @@ def render_ip_context(
         add_field("Window users", _format_users(window.users))
         add_field("Window start", format_date(window.start))
         add_field("Window end", format_date(window.end))
+
+    if vt_status is not None:
+        add_line()
+        add_field("VirusTotal", _safe_text(vt_status))
 
     add_line()
     lines.append(
