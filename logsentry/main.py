@@ -5,6 +5,7 @@ import sys
 from logsentry.api import check_ip_virustotal
 from logsentry.parser import analyze_log, is_public_ip
 from logsentry.reporter import context_fields
+from logsentry.terminal import render_ip_context
 
 def main() -> None:
     """
@@ -69,7 +70,19 @@ def main() -> None:
                 "[!] Error: --output must not refer to the input log file\n",
             )
 
-    print(f"[*] Analyzing log file: {args.log}")
+    print("\n[SCAN] ANALYSIS")
+    print("-" * 72)
+    print(f"File        {args.log}")
+    detection_mode = (
+        f"{args.window}-second window"
+        if args.window is not None
+        else "Whole file"
+    )
+    print(f"Threshold   {args.threshold} attempts · {detection_mode}")
+    print(
+        "VirusTotal  "
+        + ("Disabled (--no-vt)" if args.no_vt else "Enabled · Sequential")
+    )
 
     if not args.no_vt and not os.environ.get("VT_API_KEY"):
         parser.exit(
@@ -94,6 +107,8 @@ def main() -> None:
         parser.exit(2, f"[!] Error: {exc}\n")
 
     print(f"[*] Found {len(summaries)} unique IPs.")
+    print("\n[RESULTS] DETECTED IPs")
+    print("-" * 72)
 
     total = len(summaries)
     results = []
@@ -103,9 +118,10 @@ def main() -> None:
         for index, summary in enumerate(summaries):
             ip = summary.ip
             context = context_fields(summary)
+            print()
+            print(render_ip_context(summary))
 
             if args.no_vt:
-                print(f"[*] IP {ip} found (Skipping VirusTotal)")
                 result = {"ip": ip, "malicious_engines": "N/A"}
             elif not is_public_ip(ip):
                 print(
@@ -121,10 +137,6 @@ def main() -> None:
             result.update(context)
             results.append(result)
 
-            print(f"[*] Global attempts: {summary.total_attempts}")
-            print(f"[*] Global users: {context['users']}")
-            print(f"[*] First seen: {context['first_seen'] or 'N/A'}")
-            print(f"[*] Last seen: {context['last_seen'] or 'N/A'}")
 
             if summary.timestamps_mixed:
                 print(
@@ -133,13 +145,7 @@ def main() -> None:
                     file=sys.stderr,
                 )
 
-            if summary.window is not None:
-                print(f"[*] Window attempts: {summary.window.attempts}")
-                print(f"[*] Window users: {context['window_users']}")
-                print(
-                    f"[*] Window interval: {context['window_start']} "
-                    f"to {context['window_end']}"
-                )
+
 
             if (
                     index < total - 1
@@ -161,6 +167,8 @@ def main() -> None:
             "\n[!] Interrupted by user. Saving completed results if requested.",
             file=sys.stderr,
         )
+    print("\n[SUMMARY] EXECUTION")
+    print("-" * 72)
     if args.output and results:
         from logsentry.reporter import export_to_csv
 

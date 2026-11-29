@@ -55,7 +55,8 @@ def test_main_passes_detection_parameters(
     )
     check_vt.assert_not_called()
     captured = capsys.readouterr()
-    assert "IP 1.2.3.4 found (Skipping VirusTotal)" in captured.out
+    assert "[IP] 1.2.3.4" in captured.out
+    assert "VirusTotal  Disabled (--no-vt)" in captured.out
     assert "[*] Elapsed time:" in captured.out
     assert "[*] CSV size:" not in captured.out
 
@@ -181,6 +182,24 @@ def test_main_local_scan_and_csv(
         (ip, "N/A") for ip in expected_ips
     ]
     captured = capsys.readouterr()
+    output = captured.out
+
+    assert "[SCAN] ANALYSIS" in output
+    assert "[RESULTS] DETECTED IPs" in output
+    assert "[SUMMARY] EXECUTION" in output
+
+    assert (
+            output.index("[SCAN] ANALYSIS")
+            < output.index("[RESULTS] DETECTED IPs")
+            < output.index("[SUMMARY] EXECUTION")
+    )
+
+    for ip in expected_ips:
+        assert output.count(f"[IP] {ip}") == 1
+
+    assert "Global attempts" in output
+    assert ("Window attempts" in output) == bool(extra_args)
+    assert "Skipping VirusTotal" not in output
     assert f"Found {len(expected_ips)} unique IPs." in captured.out
     assert "[*] Elapsed time: 1:01:01" in captured.out
     assert (
@@ -774,5 +793,5 @@ def test_main_exports_context_without_changing_vt_lookup(
     assert json.loads(row["window_users"]) == {"root": 2, "admin": 1}
 
     captured = capsys.readouterr()
-    assert "Global attempts: 4" in captured.out
-    assert "Window attempts: 3" in captured.out
+    assert "Global attempts  4" in captured.out
+    assert "Window attempts  3" in captured.out
