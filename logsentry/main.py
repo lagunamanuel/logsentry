@@ -5,7 +5,60 @@ import sys
 from logsentry.api import check_ip_virustotal
 from logsentry.parser import analyze_log, is_public_ip
 from logsentry.reporter import context_fields
-from logsentry.terminal import colorize, detect_terminal, render_ip_context
+from logsentry.terminal import (
+    colorize,
+    detect_terminal,
+    render_banner,
+    render_ip_context,
+)
+
+class LogSentryArgumentParser(argparse.ArgumentParser):
+    """
+    Adds application branding to interactive help output.
+
+    Keeps redirected help and argument errors free of decorative banners.
+    """
+
+    def format_help(self) -> str:
+        """
+        Formats help with optional branding and colored section headings.
+
+        Keeps redirected output free of decorative artwork and ANSI colors.
+
+        Returns:
+            str: Formatted command help.
+        """
+        help_text = super().format_help()
+        if not sys.stdout.isatty():
+            return help_text
+
+        capabilities = detect_terminal(sys.stdout)
+
+        headings = (
+            "options:",
+            "INPUT AND DETECTION:",
+            "VIRUSTOTAL AND DISPLAY:",
+            "OUTPUT:",
+            "EXAMPLES",
+        )
+        for heading in headings:
+            decorated = colorize(
+                heading,
+                "cyan",
+                enabled=capabilities.use_color,
+            )
+            help_text = help_text.replace(
+                f"\n{heading}\n",
+                f"\n{decorated}\n",
+                1,
+            )
+
+        banner = render_banner(
+            large=True,
+            use_color=capabilities.use_color,
+        )
+        return f"{banner}\n\n{help_text}"
+
 def main() -> None:
     """
     Main entry point for LogSentry.
@@ -15,25 +68,65 @@ def main() -> None:
     orchestrates the VirusTotal API checks.
     """
 
-    banner = r"""
-         _                ____             _                  
-        | |    ___   __ _/ ___|  ___ _ __ | |_ _ __ _   _ 
-        | |   / _ \ / _` \___ \ / _ \ '_ \| __| '__| | | |
-        | |__| (_) | (_| |___) |  __/ | | | |_| |  | |_| |
-        |_____\___/ \__, |____/ \___|_| |_|\__|_|   \__, |
-                    |___/                           |___/ 
-        """
-    print(banner)
+    parser = LogSentryArgumentParser(
+        description=(
+            "Analyze SSH authentication failures and enrich IPs "
+            "with VirusTotal."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "EXAMPLES\n"
+            "  logsentry -l auth.log --no-vt\n"
+            "  logsentry -l auth.log -t 5 -w 300 -o results.csv\n"
+            "\n"
+            "Set VT_API_KEY for VirusTotal lookups, or use --no-vt.\n"
+            "The output path must include a filename, e.g. results.csv."
+        ),
+    )
 
-    parser = argparse.ArgumentParser(description="LogSentry: CLI tool to analyze log IPs.")
-    parser.add_argument("-l", "--log", required=True, help="Path to the log file to analyze")
-    parser.add_argument("-t", "--threshold", type=int, default=5,
-                        help="Minimum number of failed attempts to consider an IP suspicious")
-    parser.add_argument("-w", "--window", type=int, default=None, metavar="SECONDS",
-                        help="Require the failed-login threshold per IP within this many seconds")
-    parser.add_argument("--no-vt", action="store_true", help="Skip VirusTotal lookups")
-    parser.add_argument("--premium", action="store_true", help="ONLY PREMIUM API: skips waiting time between api calls")
-    parser.add_argument("-o", "--output", help="Export results to a CSV file with the given filename")
+    # Python 3.14+ adds automatic help colors. Use our own policy.
+    if hasattr(parser, "color"):
+        parser.color = False
+
+    detection = parser.add_argument_group("INPUT AND DETECTION")
+    detection.add_argument(
+        "-l", "--log",
+        required=True,
+        metavar="LOG",
+        help="Path to the log file to analyze",
+    )
+    detection.add_argument(
+        "-t", "--threshold",
+        type=int,
+        default=5,
+        metavar="N",
+        help="Minimum failed-attempt count per IP (default: 5)",
+    )
+    detection.add_argument(
+        "-w", "--window",
+        type=int,
+        metavar="SECONDS",
+        help="Require the threshold within this many seconds",
+    )
+
+    enrichment = parser.add_argument_group("VIRUSTOTAL AND DISPLAY")
+    enrichment.add_argument(
+        "--no-vt",
+        action="store_true",
+        help="Local analysis only; skip VirusTotal lookups",
+    )
+    enrichment.add_argument(
+        "--premium",
+        action="store_true",
+        help="Premium API only: skip the delay between lookups",
+    )
+
+    output = parser.add_argument_group("OUTPUT")
+    output.add_argument(
+        "-o", "--output",
+        metavar="FILE",
+        help="Export processed IPs and context to a CSV file",
+    )
 
     args = parser.parse_args()
     capabilities = detect_terminal(sys.stdout)
@@ -70,6 +163,17 @@ def main() -> None:
                 "[!] Error: --output must not refer to the input log file\n",
             )
 
+    if not args.no_vt and not os.environ.get("VT_API_KEY"):
+        parser.exit(
+            2,
+            "[!] Error: VT_API_KEY environment variable is not set.\n"
+            "[*] Set VT_API_KEY or use --no-vt for local mode.\n",
+        )
+    if sys.stdout.isatty():
+        print(
+            render_banner(use_color=capabilities.use_color),
+            flush=True,
+        )
     print(
         "\n" + colorize(
             "[SCAN] ANALYSIS",
@@ -90,12 +194,6 @@ def main() -> None:
         + ("Disabled (--no-vt)" if args.no_vt else "Enabled - Sequential")
     )
 
-    if not args.no_vt and not os.environ.get("VT_API_KEY"):
-        parser.exit(
-            2,
-            "[!] Error: VT_API_KEY environment variable is not set.\n"
-            "[*] Set VT_API_KEY or use --no-vt for local mode.\n",
-        )
     started_at = time.monotonic()
     exported_size = None
     try:

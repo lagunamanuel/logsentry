@@ -795,3 +795,48 @@ def test_main_exports_context_without_changing_vt_lookup(
     captured = capsys.readouterr()
     assert "Global attempts  4" in captured.out
     assert "Window attempts  3" in captured.out
+
+def test_main_help_shows_eye_version_and_grouped_options(
+    monkeypatch, capsys,
+):
+    from importlib.metadata import version
+
+    monkeypatch.setattr("sys.argv", ["logsentry", "--help"])
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm")
+
+    with pytest.raises(SystemExit) as exc:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        main()
+
+    assert exc.value.code == 0
+    output = capsys.readouterr().out
+
+    assert "__..---..__" in output
+    assert f"LogSentry v{version('logsentry')}" in output
+    assert "INPUT AND DETECTION" in output
+    assert "VIRUSTOTAL AND DISPLAY" in output
+    assert "OUTPUT" in output
+    assert "EXAMPLES" in output
+    assert "--premium" in output
+    assert "--no-vt" in output
+    assert "\x1b[36mINPUT AND DETECTION:\x1b[0m" in output
+
+def test_main_redirected_output_has_no_decorative_banner(
+    monkeypatch, capsys,
+):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["logsentry", "-l", "auth.log", "--no-vt"],
+    )
+    monkeypatch.setattr("sys.stdout.isatty", lambda: False)
+
+    with patch("logsentry.main.analyze_log", return_value=[]):
+        main()
+
+    output = capsys.readouterr().out
+
+    assert "[SCAN] ANALYSIS" in output
+    assert "__..---..__" not in output
+    assert "/ ___|" not in output
+    assert "\x1b" not in output
