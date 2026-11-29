@@ -2,7 +2,12 @@ from datetime import datetime
 
 from logsentry.parser import IPSummary, WindowSummary
 from logsentry.terminal import render_ip_context
+import re
+from types import SimpleNamespace
 
+import pytest
+
+from logsentry.terminal import detect_terminal
 
 def test_render_ip_context_separates_global_and_window_data():
     summary = IPSummary(
@@ -61,3 +66,58 @@ def test_render_ip_context_wraps_long_usernames_without_terminal_controls():
     )
     assert username.replace("\x1b", "\\u001b") in content
     assert "Window attempts" not in output
+
+@pytest.mark.parametrize(
+    "is_tty, encoding, term, no_color, expected_color, expected_unicode",
+    [
+        (True, "utf-8", "xterm-256color", False, True, True),
+        (False, "utf-8", "xterm-256color", False, False, False),
+        (True, "ascii", "xterm", False, True, False),
+        (True, "utf-8", "dumb", False, False, False),
+        (True, "utf-8", "xterm", True, False, True),
+    ],
+    ids=["terminal", "redirected", "ascii", "dumb", "no-color"],
+)
+def test_detect_terminal_respects_output_capabilities(
+    monkeypatch,
+    is_tty,
+    encoding,
+    term,
+    no_color,
+    expected_color,
+    expected_unicode,
+):
+    monkeypatch.setenv("TERM", term)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", "")
+
+    stream = SimpleNamespace(
+        isatty=lambda: is_tty,
+        encoding=encoding,
+    )
+
+    capabilities = detect_terminal(stream)
+
+    assert capabilities.use_color is expected_color
+    assert capabilities.use_unicode is expected_unicode
+
+
+def test_render_ip_context_colors_ip_without_changing_box_layout():
+    summary = IPSummary(
+        ip="8.8.8.8",
+        total_attempts=1,
+        users={"root": 1},
+        first_seen=None,
+        last_seen=None,
+    )
+
+    plain = render_ip_context(
+        summary, width=60, use_unicode=False,
+    )
+    colored = render_ip_context(
+        summary, width=60, use_unicode=False, use_color=True,
+    )
+
+    assert "\x1b[33m[IP] 8.8.8.8\x1b[0m" in colored
+    assert re.sub(r"\x1b\[[0-9;]*m", "", colored) == plain

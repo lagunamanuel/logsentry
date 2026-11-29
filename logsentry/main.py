@@ -5,8 +5,7 @@ import sys
 from logsentry.api import check_ip_virustotal
 from logsentry.parser import analyze_log, is_public_ip
 from logsentry.reporter import context_fields
-from logsentry.terminal import render_ip_context
-
+from logsentry.terminal import colorize, detect_terminal, render_ip_context
 def main() -> None:
     """
     Main entry point for LogSentry.
@@ -37,6 +36,7 @@ def main() -> None:
     parser.add_argument("-o", "--output", help="Export results to a CSV file with the given filename")
 
     args = parser.parse_args()
+    capabilities = detect_terminal(sys.stdout)
 
     if args.window is not None and args.window <= 0:
         parser.exit(
@@ -70,7 +70,13 @@ def main() -> None:
                 "[!] Error: --output must not refer to the input log file\n",
             )
 
-    print("\n[SCAN] ANALYSIS")
+    print(
+        "\n" + colorize(
+            "[SCAN] ANALYSIS",
+            "cyan",
+            enabled=capabilities.use_color,
+        )
+    )
     print("-" * 72)
     print(f"File        {args.log}")
     detection_mode = (
@@ -78,10 +84,10 @@ def main() -> None:
         if args.window is not None
         else "Whole file"
     )
-    print(f"Threshold   {args.threshold} attempts · {detection_mode}")
+    print(f"Threshold   {args.threshold} attempts - {detection_mode}")
     print(
         "VirusTotal  "
-        + ("Disabled (--no-vt)" if args.no_vt else "Enabled · Sequential")
+        + ("Disabled (--no-vt)" if args.no_vt else "Enabled - Sequential")
     )
 
     if not args.no_vt and not os.environ.get("VT_API_KEY"):
@@ -107,7 +113,13 @@ def main() -> None:
         parser.exit(2, f"[!] Error: {exc}\n")
 
     print(f"[*] Found {len(summaries)} unique IPs.")
-    print("\n[RESULTS] DETECTED IPs")
+    print(
+        "\n" + colorize(
+            "[RESULTS] DETECTED IPs",
+            "cyan",
+            enabled=capabilities.use_color,
+        )
+    )
     print("-" * 72)
 
     total = len(summaries)
@@ -119,7 +131,14 @@ def main() -> None:
             ip = summary.ip
             context = context_fields(summary)
             print()
-            print(render_ip_context(summary))
+            print(
+                render_ip_context(
+                    summary,
+                    use_unicode=capabilities.use_unicode,
+                    use_color=capabilities.use_color,
+                ),
+                flush=True,
+            )
 
             if args.no_vt:
                 result = {"ip": ip, "malicious_engines": "N/A"}
@@ -167,7 +186,13 @@ def main() -> None:
             "\n[!] Interrupted by user. Saving completed results if requested.",
             file=sys.stderr,
         )
-    print("\n[SUMMARY] EXECUTION")
+    print(
+        "\n" + colorize(
+            "[SUMMARY] EXECUTION",
+            "cyan",
+            enabled=capabilities.use_color,
+        )
+    )
     print("-" * 72)
     if args.output and results:
         from logsentry.reporter import export_to_csv

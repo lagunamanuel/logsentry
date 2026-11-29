@@ -6,6 +6,90 @@ import json
 import textwrap
 
 from logsentry.parser import IPSummary
+import os
+from dataclasses import dataclass
+from typing import TextIO
+
+@dataclass(frozen=True)
+class TerminalCapabilities:
+    """
+    Stores presentation capabilities for an output stream.
+
+    Attributes:
+        use_color (bool): Whether ANSI colors can be emitted.
+        use_unicode (bool): Whether Unicode box borders can be emitted.
+    """
+
+    use_color: bool
+    use_unicode: bool
+
+
+def detect_terminal(stream: TextIO) -> TerminalCapabilities:
+    """
+    Detects presentation capabilities without writing to the stream.
+
+    Disables colors and Unicode borders for redirected output and
+    terminals declaring TERM=dumb. Respects NO_COLOR independently
+    of Unicode support.
+
+    Args:
+        stream (TextIO): Output stream whose capabilities are inspected.
+
+    Returns:
+        TerminalCapabilities: Supported presentation features.
+    """
+    interactive = stream.isatty() and os.environ.get("TERM") != "dumb"
+    use_color = interactive and "NO_COLOR" not in os.environ
+    use_unicode = False
+
+    if interactive:
+        encoding = getattr(stream, "encoding", None)
+        if encoding:
+            try:
+                "┌┐└┘─│".encode(encoding)
+            except (UnicodeEncodeError, LookupError):
+                pass
+            else:
+                use_unicode = True
+
+    return TerminalCapabilities(
+        use_color=use_color,
+        use_unicode=use_unicode,
+    )
+
+
+def colorize(text: str, color: str, *, enabled: bool = False) -> str:
+    """
+    Applies a named ANSI color when explicitly enabled.
+
+    Only presentation code should supply the text. Untrusted log
+    contents must be escaped before calling this function.
+
+    Args:
+        text (str): Text to decorate.
+        color (str): Color name: yellow, cyan, green or red.
+        enabled (bool): Whether ANSI color sequences can be emitted.
+
+    Returns:
+        str: Colored text, or unchanged text when disabled.
+
+    Raises:
+        ValueError: If the requested color is unsupported.
+    """
+    colors = {
+        "yellow": 33,
+        "cyan": 36,
+        "green": 32,
+        "red": 31,
+    }
+
+    if color not in colors:
+        raise ValueError(f"Unsupported terminal color: {color}")
+
+    if not enabled:
+        return text
+
+    return f"\x1b[{colors[color]}m{text}\x1b[0m"
 
 
 def _safe_text(value: str) -> str:
@@ -49,6 +133,7 @@ def render_ip_context(
     *,
     width: int = 72,
     use_unicode: bool = True,
+    use_color: bool = False,
 ) -> str:
     """
     Renders local authentication context inside a fixed-width box.
@@ -57,13 +142,14 @@ def render_ip_context(
     timestamps. Adds window context when available. Wraps long values
     without truncating them.
 
-    Does not print output or include colors, VirusTotal status
-    or API calls.
+    Applies optional IP highlighting after calculating the box layout.
+    Does not print output or include VirusTotal status or API calls.
 
     Args:
         summary (IPSummary): Local authentication summary for one IP.
         width (int): Total box width, including borders.
         use_unicode (bool): Use Unicode borders instead of ASCII.
+        use_color (bool): Highlight the IP using ANSI yellow.
 
     Returns:
         str: Multiline box containing the local context.
@@ -137,4 +223,10 @@ def render_ip_context(
     lines.append(
         f"{bottom_left}{horizontal * (width - 2)}{bottom_right}"
     )
-    return "\n".join(lines)
+    output = "\n".join(lines)
+    ip_label = f"[IP] {_safe_text(summary.ip)}"
+    return output.replace(
+        ip_label,
+        colorize(ip_label, "yellow", enabled=use_color),
+        1,
+    )
