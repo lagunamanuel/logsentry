@@ -1,8 +1,8 @@
 import time
 import os
-from logsentry.api import check_ip_virustotal
+from logsentry.api import check_ip_virustotal, summarize_vt_data
 from logsentry.cli import build_parser, validate_args
-from logsentry.display import ConsoleDisplay
+from logsentry.display import ConsoleDisplay, report_vt_result
 from logsentry.parser import analyze_log, is_public_ip
 from logsentry.reporter import context_fields
 
@@ -59,7 +59,7 @@ def main() -> None:
             else:
                 with display.lookup(summary) as lookup:
                     vt_data = check_ip_virustotal(ip, quiet=True)
-                    result = evaluate_vt_data(ip, vt_data, quiet=True)
+                    result = summarize_vt_data(ip, vt_data)
                     lookup.complete(result["malicious_engines"])
 
             result.update(context)
@@ -111,10 +111,10 @@ def evaluate_vt_data(
     quiet: bool = False,
 ) -> dict:
     """
-    Evaluates a VirusTotal response and returns a reporting summary.
+    Preserves the standalone evaluation and reporting interface.
 
-    Returns 'N/A' when a valid malicious-engine count is unavailable,
-    so failed lookups cannot be confused with zero detections.
+    Delegates data interpretation to the API module and messages to the
+    presentation module. Normal CLI processing uses the pure summarizer.
 
     Args:
         ip (str): The IP address that was checked.
@@ -124,33 +124,10 @@ def evaluate_vt_data(
     Returns:
         dict: A summary with 'ip' and 'malicious_engines' keys.
     """
-    try:
-        malicious = vt_data["data"]["attributes"]["last_analysis_stats"]["malicious"]
-    except (KeyError, TypeError):
-        malicious = None
-
-    if (
-        not isinstance(malicious, int)
-        or isinstance(malicious, bool)
-        or malicious < 0
-    ):
-        if not quiet:
-            print(
-                f"[!] Error: Could not retrieve valid "
-                f"VirusTotal data for {ip}"
-            )
-        return {"ip": ip, "malicious_engines": "N/A"}
-
+    result = summarize_vt_data(ip, vt_data)
     if not quiet:
-        if malicious > 0:
-            print(
-                f"[!] Suspicious IP detected: {ip} -> "
-                f"VirusTotal: {malicious} engines flagged as malicious"
-            )
-        else:
-            print(f"[-] IP {ip} -> VirusTotal: clean")
-
-    return {"ip": ip, "malicious_engines": malicious}
+        report_vt_result(result)
+    return result
 
 
 if __name__ == "__main__":

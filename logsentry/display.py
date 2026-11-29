@@ -17,6 +17,32 @@ from logsentry.terminal import (
 )
 
 
+def report_vt_result(result: dict) -> None:
+    """
+    Prints the legacy standalone evaluation messages.
+
+    Keeps compatibility with callers of main.evaluate_vt_data.
+    Normal CLI lookups use their box presenter instead.
+
+    Args:
+        result (dict): Normalized IP and malicious-engine count or 'N/A'.
+    """
+    ip = result["ip"]
+    malicious = result["malicious_engines"]
+    if malicious == "N/A":
+        print(
+            f"[!] Error: Could not retrieve valid "
+            f"VirusTotal data for {ip}"
+        )
+    elif malicious > 0:
+        print(
+            f"[!] Suspicious IP detected: {ip} -> "
+            f"VirusTotal: {malicious} engines flagged as malicious"
+        )
+    else:
+        print(f"[-] IP {ip} -> VirusTotal: clean")
+
+
 class _IPBox:
     """
     Keeps rendered local context and formats its optional status separately.
