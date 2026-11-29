@@ -6,6 +6,7 @@ from logsentry.api import check_ip_virustotal
 from logsentry.parser import analyze_log, is_public_ip
 from logsentry.reporter import context_fields
 from logsentry.terminal import (
+    StatusSpinner,
     colorize,
     detect_terminal,
     render_banner,
@@ -254,31 +255,62 @@ def main() -> None:
                 result = {"ip": ip, "malicious_engines": "N/A"}
 
             else:
+                status_index = len(local_lines) - 1
                 pending_box = render_ip_context(
                     summary,
                     vt_status="Querying...",
                     **box_options,
                 )
+                pending_lines = pending_box.splitlines()
 
-                # Keep the box open while the lookup is running.
-                print(
-                    "\n".join(pending_box.splitlines()[:-2]),
-                    flush=True,
+                frame_box = render_ip_context(
+                    summary,
+                    vt_status="? Querying...",
+                    **box_options,
+                )
+                frame_template = frame_box.splitlines()[status_index]
+
+                def render_frame(symbol: str) -> str:
+                    return frame_template.replace(
+                        "? Querying...",
+                        f"{symbol} Querying...",
+                        1,
+                    )
+
+                spinner = StatusSpinner(
+                    stream=sys.stdout,
+                    render_frame=render_frame,
+                    width=72,
                 )
 
+                if spinner.enabled:
+                    # Leave the status row for the animation worker.
+                    print(
+                        "\n".join(pending_lines[:status_index]),
+                        flush=True,
+                    )
+                else:
+                    # Redirected output receives a fixed progress message.
+                    print(
+                        "\n".join(pending_lines[:-2]),
+                        flush=True,
+                    )
+
                 try:
-                    vt_data = check_ip_virustotal(ip, quiet=True)
-                    result = evaluate_vt_data(ip, vt_data, quiet=True)
+                    with spinner:
+                        vt_data = check_ip_virustotal(ip, quiet=True)
+                        result = evaluate_vt_data(ip, vt_data, quiet=True)
                 except KeyboardInterrupt:
                     interrupted_box = render_ip_context(
                         summary,
                         vt_status="Interrupted - not exported",
                         **box_options,
                     )
+                    tail = "\n".join(
+                        interrupted_box.splitlines()[status_index:]
+                    )
                     print(
-                        "\n".join(
-                            interrupted_box.splitlines()[len(local_lines) - 1:]
-                        ),
+                        ("\r" if spinner.enabled else "") + tail,
                         flush=True,
                     )
                     raise
@@ -294,12 +326,13 @@ def main() -> None:
                     vt_status=status,
                     **box_options,
                 )
+                tail = "\n".join(
+                    completed_box.splitlines()[status_index:]
+                )
 
-                # Append the result and close the existing box.
+                # The worker has stopped before the final row is written.
                 print(
-                    "\n".join(
-                        completed_box.splitlines()[len(local_lines) - 1:]
-                    ),
+                    ("\r" if spinner.enabled else "") + tail,
                     flush=True,
                 )
 

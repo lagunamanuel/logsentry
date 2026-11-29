@@ -4,12 +4,13 @@ Terminal presentation helpers for local authentication summaries.
 
 import json
 import textwrap
-
+import shutil
+import threading
 from logsentry.parser import IPSummary
 import os
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
-from typing import Optional, TextIO
+from typing import Callable, Optional, TextIO
 
 @dataclass(frozen=True)
 class TerminalCapabilities:
@@ -23,6 +24,102 @@ class TerminalCapabilities:
 
     use_color: bool
     use_unicode: bool
+
+class StatusSpinner:
+    """
+    Animates the current status line while the main thread performs work.
+
+    Does not animate redirected output, dumb terminals or terminals
+    narrower than the supplied line width. Stops its worker before
+    returning control to the caller.
+
+    Args:
+        stream (TextIO): Output stream used for animation.
+        render_frame (Callable[[str], str]): Builds a fixed-width status
+            line containing the supplied spinner symbol.
+        width (int): Required terminal width for safe animation.
+
+    Attributes:
+        enabled (bool): Whether animation is available for this stream.
+    """
+
+    def __init__(
+        self,
+        *,
+        stream: TextIO,
+        render_frame: Callable[[str], str],
+        width: int = 72,
+    ) -> None:
+        self.enabled = (
+            stream.isatty()
+            and os.environ.get("TERM") != "dumb"
+            and shutil.get_terminal_size(fallback=(80, 24)).columns >= width
+        )
+        self._stream = stream
+        self._render_frame = render_frame
+        self._width = width
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def __enter__(self) -> "StatusSpinner":
+        """
+        Starts animation when the output stream supports it.
+
+        Returns:
+            StatusSpinner: The active context manager.
+        """
+        if self.enabled:
+            self._stop.clear()
+            self._thread = threading.Thread(
+                target=self._animate,
+                name="logsentry-status",
+                daemon=True,
+            )
+            try:
+                self._thread.start()
+            except BaseException:
+                self._stop.set()
+                if self._thread.ident is not None:
+                    self._thread.join()
+                raise
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+        """
+        Stops animation before normal output or exception handling resumes.
+
+        Returns:
+            bool: False, allowing exceptions to propagate.
+        """
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+        return False
+
+    def _animate(self) -> None:
+        """
+        Writes spinner frames without moving into previous output lines.
+
+        Pauses updates if the terminal becomes too narrow. Uses an event
+        wait so stopping does not depend on the animation interval.
+        """
+        symbols = ("/", "-", "\\", "|")
+        index = 0
+
+        while not self._stop.is_set():
+            columns = shutil.get_terminal_size(fallback=(80, 24)).columns
+            if columns >= self._width:
+                frame = self._render_frame(symbols[index % len(symbols)])
+                try:
+                    self._stream.write("\r" + frame)
+                    self._stream.flush()
+                except (OSError, ValueError, UnicodeError):
+                    self._stop.set()
+                    return
+                index += 1
+
+            if self._stop.wait(0.1):
+                break
 
 
 def detect_terminal(stream: TextIO) -> TerminalCapabilities:

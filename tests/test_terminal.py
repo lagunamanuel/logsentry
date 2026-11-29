@@ -8,6 +8,10 @@ from types import SimpleNamespace
 import pytest
 
 from logsentry.terminal import detect_terminal
+import io
+import threading
+
+from logsentry.terminal import StatusSpinner
 
 def test_render_ip_context_separates_global_and_window_data():
     summary = IPSummary(
@@ -121,3 +125,46 @@ def test_render_ip_context_colors_ip_without_changing_box_layout():
 
     assert "\x1b[33m[IP] 8.8.8.8\x1b[0m" in colored
     assert re.sub(r"\x1b\[[0-9;]*m", "", colored) == plain
+
+def test_status_spinner_stops_when_processing_is_interrupted(monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
+
+    class TerminalStream(io.StringIO):
+        def isatty(self):
+            return True
+
+    stream = TerminalStream()
+    frame_ready = threading.Event()
+    workers = []
+
+    def render_frame(symbol):
+        workers.append(threading.current_thread())
+        frame_ready.set()
+        return f"| VirusTotal  {symbol} Querying... |"
+
+    with pytest.raises(KeyboardInterrupt):
+        with StatusSpinner(stream=stream, render_frame=render_frame):
+            assert frame_ready.wait(timeout=2)
+            raise KeyboardInterrupt
+
+    animation_threads = [
+        worker for worker in workers
+        if worker is not threading.current_thread()
+    ]
+    assert animation_threads
+    assert all(not worker.is_alive() for worker in animation_threads)
+    assert "VirusTotal" in stream.getvalue()
+    assert "\r" in stream.getvalue()
+
+
+def test_status_spinner_does_not_animate_redirected_output(monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
+    stream = io.StringIO()
+
+    with StatusSpinner(
+        stream=stream,
+        render_frame=lambda symbol: f"VirusTotal {symbol} Querying...",
+    ):
+        pass
+
+    assert stream.getvalue() == ""
