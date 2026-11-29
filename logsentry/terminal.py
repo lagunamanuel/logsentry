@@ -226,6 +226,42 @@ def _format_users(users: dict) -> str:
     ) or "N/A"
 
 
+def render_box_field(
+    label: str,
+    value: str,
+    *,
+    width: int = 72,
+    use_unicode: bool = True,
+) -> list[str]:
+    """
+    Formats a field as wrapped rows inside a fixed-width box.
+
+    Values must already be escaped before formatting. Does not add colors
+    or write to the terminal.
+
+    Args:
+        label (str): Field label aligned with other box fields.
+        value (str): Display-safe field value.
+        width (int): Total box width, including borders.
+        use_unicode (bool): Use Unicode borders instead of ASCII.
+
+    Returns:
+        list[str]: Padded rows containing the label and wrapped value.
+    """
+    inner_width = width - 4
+    vertical = "│" if use_unicode else "|"
+    return [
+        f"{vertical} {part.ljust(inner_width)} {vertical}"
+        for part in textwrap.wrap(
+            f"{label:<17}{value}",
+            width=inner_width,
+            subsequent_indent=" " * 17,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+    ]
+
+
 def render_ip_context(
     summary: IPSummary,
     *,
@@ -293,9 +329,13 @@ def render_ip_context(
             add_line(part)
 
     def add_field(label: str, value: str) -> None:
-        add_wrapped(
-            f"{label:<17}{value}",
-            subsequent_indent=" " * 17,
+        lines.extend(
+            render_box_field(
+                label,
+                value,
+                width=width,
+                use_unicode=use_unicode,
+            )
         )
 
     def format_date(value) -> str:

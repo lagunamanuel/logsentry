@@ -1,0 +1,311 @@
+"""
+Application presentation without log analysis, API calls or CSV writes.
+"""
+
+import os
+import sys
+from typing import Optional, TextIO
+
+from logsentry.parser import IPSummary
+from logsentry.terminal import (
+    StatusSpinner,
+    TerminalCapabilities,
+    colorize,
+    detect_terminal,
+    render_banner,
+    render_box_field,
+    render_ip_context,
+)
+
+
+class _IPBox:
+    """
+    Keeps rendered local context and formats its optional status separately.
+
+    Renders the context once. The final spacer and border are retained so
+    a live lookup can complete the box without counting context rows.
+    """
+
+    def __init__(
+        self,
+        summary: IPSummary,
+        capabilities: TerminalCapabilities,
+    ) -> None:
+        self.width = 72
+        self.use_unicode = capabilities.use_unicode
+        self._context = render_ip_context(
+            summary,
+            width=self.width,
+            use_unicode=self.use_unicode,
+            use_color=capabilities.use_color,
+        ).splitlines()
+        self._footer = self._context.pop()
+        self._spacer = self._context.pop()
+
+    def opening(self) -> str:
+        """Returns the context followed by space for a status field."""
+        return "\n".join(self._context + [self._spacer])
+
+    def status_rows(self, status: str) -> list[str]:
+        """Returns rows for a trusted application-generated status."""
+        return render_box_field(
+            "VirusTotal",
+            status,
+            width=self.width,
+            use_unicode=self.use_unicode,
+        )
+
+    def ending(self, status: str) -> str:
+        """Returns the status field and the closing spacer and border."""
+        return "\n".join(
+            self.status_rows(status) + [self._spacer, self._footer]
+        )
+
+    def render(self, status: Optional[str] = None) -> str:
+        """Returns a complete local box with an optional status field."""
+        if status is not None:
+            return self.opening() + "\n" + self.ending(status)
+        return "\n".join(self._context + [self._spacer, self._footer])
+
+
+class _LookupBox:
+    """
+    Owns the presentation lifecycle of one lookup, not the lookup itself.
+
+    Stops animation before displaying a result or an interruption.
+    Exceptions propagate to the application coordinator.
+    """
+
+    def __init__(self, box: _IPBox, stream: TextIO) -> None:
+        self._box = box
+        self._stream = stream
+        self._status = "N/A - valid data unavailable"
+        self._spinner = StatusSpinner(
+            stream=stream,
+            render_frame=self._render_frame,
+            width=box.width,
+        )
+
+    def _render_frame(self, symbol: str) -> str:
+        """Returns the active status row for a spinner symbol."""
+        return self._box.status_rows(f"{symbol} Querying...")[0]
+
+    def __enter__(self) -> "_LookupBox":
+        """
+        Displays local context and starts live or static progress.
+
+        Returns:
+            _LookupBox: Status presenter to complete after the lookup.
+        """
+        print(file=self._stream)
+        print(self._box.opening(), file=self._stream, flush=True)
+        if not self._spinner.enabled:
+            print(
+                "\n".join(self._box.status_rows("Querying...")),
+                file=self._stream,
+                flush=True,
+            )
+        try:
+            self._spinner.__enter__()
+        except KeyboardInterrupt:
+            self._finish("Interrupted - not exported")
+            raise
+        return self
+
+    def complete(self, malicious) -> None:
+        """
+        Records the completed result without writing during animation.
+
+        Args:
+            malicious (int or str): Valid engine count or 'N/A'.
+        """
+        self._status = (
+            "N/A - valid data unavailable"
+            if malicious == "N/A"
+            else f"{malicious} engines flagged"
+        )
+
+    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+        """
+        Stops progress and closes a completed or interrupted box.
+
+        Returns:
+            bool: False, allowing exceptions to propagate.
+        """
+        self._spinner.__exit__(exc_type, exc_value, traceback)
+        if exc_type is None or isinstance(exc_value, KeyboardInterrupt):
+            status = (
+                "Interrupted - not exported"
+                if exc_type is not None
+                else self._status
+            )
+            self._finish(status)
+        return False
+
+    def _finish(self, status: str) -> None:
+        """Replaces the active status row and closes the existing box."""
+        print(
+            ("\r" if self._spinner.enabled else "") + self._box.ending(status),
+            file=self._stream,
+            flush=True,
+        )
+
+
+class ConsoleDisplay:
+    """
+    Presents analysis progress and results on the selected output streams.
+
+    Does not query VirusTotal, decide lookup eligibility, sleep, retain
+    export results or handle application exit codes.
+
+    Args:
+        stream (Optional[TextIO]): Normal output, defaulting to sys.stdout.
+        error_stream (Optional[TextIO]): Diagnostics, defaulting to sys.stderr.
+    """
+
+    def __init__(
+        self,
+        stream: Optional[TextIO] = None,
+        error_stream: Optional[TextIO] = None,
+    ) -> None:
+        self._stream = sys.stdout if stream is None else stream
+        self._errors = sys.stderr if error_stream is None else error_stream
+        self._capabilities = detect_terminal(self._stream)
+        self._wait_interactive = False
+
+    def _section(self, title: str) -> None:
+        """Writes a consistently styled application section."""
+        print(
+            "\n" + colorize(
+                title, "cyan", enabled=self._capabilities.use_color,
+            ),
+            file=self._stream,
+        )
+        print("-" * 72, file=self._stream)
+
+    def start_analysis(
+        self,
+        log_path: str,
+        threshold: int,
+        window_seconds: Optional[int],
+        no_vt: bool,
+    ) -> None:
+        """
+        Displays branding and the selected analysis settings.
+
+        Args:
+            log_path (str): Input path selected by the user.
+            threshold (int): Configured failed-attempt threshold.
+            window_seconds (Optional[int]): Detection window, if enabled.
+            no_vt (bool): Whether lookups are disabled.
+        """
+        if self._stream.isatty():
+            print(
+                render_banner(use_color=self._capabilities.use_color),
+                file=self._stream,
+                flush=True,
+            )
+        self._section("[SCAN] ANALYSIS")
+        print(f"File        {log_path}", file=self._stream)
+        mode = (
+            f"{window_seconds}-second window"
+            if window_seconds is not None
+            else "Whole file"
+        )
+        print(f"Threshold   {threshold} attempts - {mode}", file=self._stream)
+        print(
+            "VirusTotal  "
+            + ("Disabled (--no-vt)" if no_vt else "Enabled - Sequential"),
+            file=self._stream,
+        )
+
+    def start_results(self, count: int) -> None:
+        """Displays the detection count and results heading."""
+        print(f"[*] Found {count} unique IPs.", file=self._stream)
+        self._section("[RESULTS] DETECTED IPs")
+
+    def show_ip(self, summary: IPSummary, status: Optional[str] = None) -> None:
+        """Displays a complete local box without starting a lookup."""
+        print(file=self._stream)
+        box = _IPBox(summary, self._capabilities)
+        print(box.render(status), file=self._stream, flush=True)
+
+    def lookup(self, summary: IPSummary) -> _LookupBox:
+        """
+        Creates a context manager for one lookup's presentation.
+
+        Args:
+            summary (IPSummary): Local context to display before querying.
+
+        Returns:
+            _LookupBox: Presenter whose complete method accepts the result.
+        """
+        return _LookupBox(_IPBox(summary, self._capabilities), self._stream)
+
+    def warn_mixed_timestamps(self, ip: str) -> None:
+        """Explains why global first/last timestamps are unavailable."""
+        print(
+            f"[!] Warning: Mixed timestamp awareness for {ip}; "
+            "global first/last timestamps are unavailable.",
+            file=self._errors,
+        )
+
+    def start_wait(self) -> None:
+        """Displays static wait information when a countdown is unavailable."""
+        self._wait_interactive = (
+            self._stream.isatty() and os.environ.get("TERM") != "dumb"
+        )
+        if not self._wait_interactive:
+            print(
+                "[WAIT] Waiting 15s before the next VirusTotal lookup.",
+                file=self._stream,
+                flush=True,
+            )
+
+    def wait_tick(self, remaining: int) -> None:
+        """Displays one countdown update without controlling the delay."""
+        if self._wait_interactive:
+            print(
+                f"\r[WAIT] Next VirusTotal lookup in {remaining:2d}s...",
+                end="",
+                file=self._stream,
+                flush=True,
+            )
+
+    def finish_wait(self) -> None:
+        """Terminates an interactive countdown line."""
+        if self._wait_interactive:
+            print(file=self._stream)
+
+    def interrupted(self) -> None:
+        """Reports cancellation before the coordinator exports completed rows."""
+        print(
+            "\n[!] Interrupted by user. Saving completed results if requested.",
+            file=self._errors,
+        )
+
+    def start_summary(self) -> None:
+        """Displays the execution summary heading."""
+        self._section("[SUMMARY] EXECUTION")
+
+    def exported(self, path: str) -> None:
+        """Reports a successfully written export."""
+        print(f"\n[*] Results exported to {path}", file=self._stream)
+
+    def warn_export_size(self, error: OSError) -> None:
+        """Reports an unavailable file size without treating export as failed."""
+        print(
+            f"[!] Warning: Could not determine CSV size: {error}",
+            file=self._errors,
+        )
+
+    def finish(self, elapsed_seconds: int, exported_size: Optional[int]) -> None:
+        """Displays elapsed time and the size of a successfully written export."""
+        hours, remainder = divmod(elapsed_seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        print(
+            f"\n[*] Elapsed time: {hours}:{minutes:02d}:{seconds:02d}",
+            file=self._stream,
+        )
+        if exported_size is not None:
+            print(f"[*] CSV size: {exported_size} bytes", file=self._stream)
