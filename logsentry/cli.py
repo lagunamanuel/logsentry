@@ -55,7 +55,7 @@ class LogSentryArgumentParser(argparse.ArgumentParser):
             large=True,
             use_color=capabilities.use_color,
         )
-        return f"{banner}\n\n{help_text}"
+        return f"\n{banner}\n\n{help_text}"
 
     def error(self, message: str) -> None:
         """

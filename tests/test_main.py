@@ -817,6 +817,7 @@ def test_main_help_shows_eye_version_and_grouped_options(
     assert exc.value.code == 0
     output = capsys.readouterr().out
 
+    assert output.startswith("\n")
     assert "__..---..__" in output
     assert f"LogSentry v{version('logsentry')}" in output
     assert "INPUT AND DETECTION" in output
@@ -826,6 +827,27 @@ def test_main_help_shows_eye_version_and_grouped_options(
     assert "--premium" in output
     assert "--no-vt" in output
     assert "\x1b[36mINPUT AND DETECTION:\x1b[0m" in output
+
+
+def test_main_interactive_scan_separates_banner_from_command(
+    monkeypatch, capsys,
+):
+    """Leave a blank line before the interactive execution banner."""
+    monkeypatch.setattr(
+        "sys.argv",
+        ["logsentry", "-l", "auth.log", "--no-vt"],
+    )
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm")
+
+    with patch("logsentry.main.analyze_log", return_value=[]):
+        main()
+
+    output = capsys.readouterr().out
+    assert output.startswith("\n")
+    assert "__..---..__" in output
+    assert output.index("__..---..__") < output.index("[SCAN] ANALYSIS")
+
 
 def test_main_redirected_output_has_no_decorative_banner(
     monkeypatch, capsys,

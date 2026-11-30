@@ -257,7 +257,7 @@ class ConsoleDisplay:
         """
         if self._stream.isatty():
             print(
-                render_banner(use_color=self._capabilities.use_color),
+                "\n" + render_banner(use_color=self._capabilities.use_color),
                 file=self._stream,
                 flush=True,
             )
