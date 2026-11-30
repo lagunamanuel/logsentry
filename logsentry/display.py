@@ -150,11 +150,11 @@ class _LookupBox:
         Args:
             malicious (int or str): Valid engine count or 'N/A'.
         """
-        self._status = (
-            "N/A - valid data unavailable"
-            if malicious == "N/A"
-            else f"{malicious} engines flagged"
-        )
+        if malicious == "N/A":
+            self._status = "N/A - valid data unavailable"
+        else:
+            engine_label = "engine" if malicious == 1 else "engines"
+            self._status = f"{malicious} {engine_label} flagged"
 
     def __exit__(self, exc_type, exc_value, traceback) -> bool:
         """

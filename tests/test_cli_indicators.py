@@ -1,5 +1,5 @@
 import io
-
+from logsentry.parser import IPSummary
 import pytest
 
 from logsentry.display import ConsoleDisplay
@@ -119,3 +119,25 @@ def test_cli_errors_use_consistent_markers_and_stderr_colors(
         assert "\x1b[31m[ERROR]" in captured.err
     else:
         assert "\x1b" not in captured.err
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_lookup_uses_singular_for_one_engine(compact):
+    """Use singular wording in both context and compact lookup boxes."""
+    stream = io.StringIO()
+    summary = IPSummary(
+        ip="8.8.8.8",
+        total_attempts=1,
+        users={"root": 1},
+        first_seen=None,
+        last_seen=None,
+    )
+
+    with ConsoleDisplay(stream=stream).lookup(
+        summary, compact=compact,
+    ) as lookup:
+        lookup.complete(1)
+
+    output = stream.getvalue()
+    assert "1 engine flagged" in output
+    assert "1 engines flagged" not in output
