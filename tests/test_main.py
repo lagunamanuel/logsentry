@@ -57,8 +57,8 @@ def test_main_passes_detection_parameters(
     captured = capsys.readouterr()
     assert "[IP] 1.2.3.4" in captured.out
     assert "VirusTotal  Disabled (--no-vt)" in captured.out
-    assert "[*] Elapsed time:" in captured.out
-    assert "[*] CSV size:" not in captured.out
+    assert "[DONE] Elapsed time:" in captured.out
+    assert "[FILE] CSV size:" not in captured.out
 
 
 @pytest.mark.parametrize(
@@ -66,11 +66,11 @@ def test_main_passes_detection_parameters(
     [
         (
                 ["--window", "0"],
-                "[!] Error: --window must be a positive number of seconds",
+                "[ERROR] --window must be a positive number of seconds",
         ),
         (
                 ["--window", "-1"],
-                "[!] Error: --window must be a positive number of seconds",
+                "[ERROR] --window must be a positive number of seconds",
         ),
         (
                 ["--window", "abc"],
@@ -82,15 +82,15 @@ def test_main_passes_detection_parameters(
         ),
         (
                 ["--window", "60", "--threshold", "0"],
-                "[!] Error: --threshold must be positive",
+                "[ERROR] --threshold must be positive",
         ),
         (
                 ["--window", "60", "--threshold", "-1"],
-                "[!] Error: --threshold must be positive",
+                "[ERROR] --threshold must be positive",
         ),
         (
                 ["-w", "0"],
-                "[!] Error: --window must be a positive number of seconds",
+                "[ERROR] --window must be a positive number of seconds",
         ),
     ],
 )
@@ -128,7 +128,7 @@ def test_main_reports_incompatible_timestamps(monkeypatch, capsys):
             main()
 
     assert exc.value.code == 2
-    assert f"[!] Error: {message}" in capsys.readouterr().err
+    assert f"[ERROR] {message}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -200,10 +200,11 @@ def test_main_local_scan_and_csv(
     assert "Global attempts" in output
     assert ("Window attempts" in output) == bool(extra_args)
     assert "Skipping VirusTotal" not in output
-    assert f"Found {len(expected_ips)} unique IPs." in captured.out
-    assert "[*] Elapsed time: 1:01:01" in captured.out
+    assert f"[SCAN] Found {len(expected_ips)} unique IPs." in captured.out
+    assert "[FILE] Results exported to " in captured.out
+    assert "[DONE] Elapsed time: 1:01:01" in captured.out
     assert (
-        f"[*] CSV size: {output_file.stat().st_size} bytes"
+        f"[FILE] CSV size: {output_file.stat().st_size} bytes"
         in captured.out
     )
 
@@ -443,7 +444,7 @@ def test_main_rejects_output_pointing_to_input(
 
     assert exc.value.code == 2
     assert (
-            "[!] Error: --output must not refer to the input log file"
+            "[ERROR] --output must not refer to the input log file"
             in capsys.readouterr().err
     )
     extract.assert_not_called()
@@ -474,7 +475,7 @@ def test_main_rejects_invalid_threshold_without_window(
     extract.assert_not_called()
     check_vt.assert_not_called()
     assert (
-            "[!] Error: --threshold must be positive"
+            "[ERROR] --threshold must be positive"
             in capsys.readouterr().err
     )
 
@@ -500,7 +501,7 @@ def test_main_rejects_missing_vt_api_key(monkeypatch, capsys):
 
     captured = capsys.readouterr()
     assert (
-            "[!] Error: VT_API_KEY environment variable is not set."
+            "[ERROR] VT_API_KEY environment variable is not set."
             in captured.err
     )
     assert "--no-vt" in captured.err
@@ -536,7 +537,7 @@ def test_main_reports_log_read_errors(
     check_vt.assert_not_called()
 
     captured = capsys.readouterr()
-    assert "[!] Error: Cannot read log file 'auth.log':" in captured.err
+    assert "[ERROR] Cannot read log file 'auth.log':" in captured.err
     assert str(error) in captured.err
     assert "Found " not in captured.out
 
@@ -581,7 +582,7 @@ def test_main_reports_csv_write_failure(monkeypatch, capsys):
 
     captured = capsys.readouterr()
     assert (
-        "[!] Error: Cannot write CSV file 'results.csv': permission denied"
+        "[ERROR] Cannot write CSV file 'results.csv': permission denied"
         in captured.err
     )
     assert "Results exported" not in captured.out
@@ -642,13 +643,14 @@ def test_main_saves_completed_results_when_interrupted(
         ("8.8.8.8", "0"),
     ]
     captured = capsys.readouterr()
-    assert "[*] Elapsed time: 0:01:05" in captured.out
+    assert "[WARN] Interrupted by user." in captured.err
+    assert "[DONE] Elapsed time: 0:01:05" in captured.out
     assert (
-        f"[*] CSV size: {output_file.stat().st_size} bytes"
+        f"[FILE] CSV size: {output_file.stat().st_size} bytes"
         in captured.out
     )
     assert captured.out.index("Results exported") < captured.out.index(
-        "[*] Elapsed time:"
+        "[DONE] Elapsed time:"
     )
 
 def test_main_interrupt_without_output_exits_130(monkeypatch):

@@ -204,6 +204,28 @@ class ConsoleDisplay:
         self._capabilities = detect_terminal(self._stream)
         self._wait_interactive = False
 
+    def _message(
+        self,
+        message: str,
+        color: str,
+        *,
+        error: bool = False,
+    ) -> None:
+        """
+        Writes a status message using its destination's color policy.
+
+        Args:
+            message (str): Application message including its status marker.
+            color (str): Supported terminal color.
+            error (bool): Write to the diagnostic stream instead of stdout.
+        """
+        stream = self._errors if error else self._stream
+        capabilities = detect_terminal(stream)
+        print(
+            colorize(message, color, enabled=capabilities.use_color),
+            file=stream,
+        )
+
     def _section(self, title: str) -> None:
         """Writes a consistently styled application section."""
         print(
@@ -260,7 +282,7 @@ class ConsoleDisplay:
 
     def start_results(self, count: int) -> None:
         """Displays the detection count and results heading."""
-        print(f"[*] Found {count} unique IPs.", file=self._stream)
+        self._message(f"[SCAN] Found {count} unique IPs.", "cyan")
         self._section("[RESULTS] DETECTED IPs")
 
     def start_lookups(self) -> None:
@@ -317,10 +339,11 @@ class ConsoleDisplay:
 
     def warn_mixed_timestamps(self, ip: str) -> None:
         """Explains why global first/last timestamps are unavailable."""
-        print(
-            f"[!] Warning: Mixed timestamp awareness for {ip}; "
+        self._message(
+            f"[WARN] Mixed timestamp awareness for {ip}; "
             "global first/last timestamps are unavailable.",
-            file=self._errors,
+            "yellow",
+            error=True,
         )
 
     def start_wait(self) -> None:
@@ -352,9 +375,11 @@ class ConsoleDisplay:
 
     def interrupted(self) -> None:
         """Reports cancellation before the coordinator exports completed rows."""
-        print(
-            "\n[!] Interrupted by user. Saving completed results if requested.",
-            file=self._errors,
+        print(file=self._errors)
+        self._message(
+            "[WARN] Interrupted by user. Saving completed results if requested.",
+            "yellow",
+            error=True,
         )
 
     def start_summary(self) -> None:
@@ -363,22 +388,28 @@ class ConsoleDisplay:
 
     def exported(self, path: str) -> None:
         """Reports a successfully written export."""
-        print(f"\n[*] Results exported to {path}", file=self._stream)
+        print(file=self._stream)
+        self._message(f"[FILE] Results exported to {path}", "cyan")
 
     def warn_export_size(self, error: OSError) -> None:
         """Reports an unavailable file size without treating export as failed."""
-        print(
-            f"[!] Warning: Could not determine CSV size: {error}",
-            file=self._errors,
+        self._message(
+            f"[WARN] Could not determine CSV size: {error}",
+            "yellow",
+            error=True,
         )
 
     def finish(self, elapsed_seconds: int, exported_size: Optional[int]) -> None:
         """Displays elapsed time and the size of a successfully written export."""
         hours, remainder = divmod(elapsed_seconds, 3600)
         minutes, seconds = divmod(remainder, 60)
-        print(
-            f"\n[*] Elapsed time: {hours}:{minutes:02d}:{seconds:02d}",
-            file=self._stream,
+        print(file=self._stream)
+        self._message(
+            f"[DONE] Elapsed time: {hours}:{minutes:02d}:{seconds:02d}",
+            "green",
         )
         if exported_size is not None:
-            print(f"[*] CSV size: {exported_size} bytes", file=self._stream)
+            self._message(
+                f"[FILE] CSV size: {exported_size} bytes",
+                "cyan",
+            )

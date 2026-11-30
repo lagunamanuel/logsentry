@@ -5,6 +5,7 @@ Command-line arguments, validation and help presentation.
 import argparse
 import os
 import sys
+from typing import Optional
 
 from logsentry.branding import render_banner
 from logsentry.terminal import colorize, detect_terminal
@@ -55,6 +56,42 @@ class LogSentryArgumentParser(argparse.ArgumentParser):
             use_color=capabilities.use_color,
         )
         return f"{banner}\n\n{help_text}"
+
+    def error(self, message: str) -> None:
+        """
+        Reports argument errors using the application's error indicator.
+
+        Args:
+            message (str): Argument-parser diagnostic.
+
+        Raises:
+            SystemExit: With status 2 after displaying usage and the error.
+        """
+        self.print_usage(sys.stderr)
+        self.exit(2, f"[ERROR] {message}\n")
+
+    def exit(
+        self,
+        status: int = 0,
+        message: Optional[str] = None,
+    ) -> None:
+        """
+        Applies stderr's color policy before terminating the command.
+
+        Args:
+            status (int): Process exit status.
+            message (Optional[str]): Diagnostic to display before exiting.
+
+        Raises:
+            SystemExit: With the requested status.
+        """
+        if message and status != 0:
+            message = colorize(
+                message,
+                "red",
+                enabled=detect_terminal(sys.stderr).use_color,
+            )
+        super().exit(status, message)
 
 
 def build_parser() -> LogSentryArgumentParser:
@@ -152,13 +189,13 @@ def validate_args(
     if args.window is not None and args.window <= 0:
         parser.exit(
             2,
-            "[!] Error: --window must be a positive number of seconds\n",
+            "[ERROR] --window must be a positive number of seconds\n",
         )
 
     if args.threshold <= 0:
         parser.exit(
             2,
-            "[!] Error: --threshold must be positive\n",
+            "[ERROR] --threshold must be positive\n",
         )
 
     if args.output:
@@ -174,17 +211,17 @@ def validate_args(
             ):
                 same_file = os.path.samefile(args.log, args.output)
         except OSError as exc:
-            parser.exit(2, f"[!] Error: Cannot compare input/output paths: {exc}\n")
+            parser.exit(2, f"[ERROR] Cannot compare input/output paths: {exc}\n")
 
         if same_file:
             parser.exit(
                 2,
-                "[!] Error: --output must not refer to the input log file\n",
+                "[ERROR] --output must not refer to the input log file\n",
             )
 
     if not args.no_vt and not os.environ.get("VT_API_KEY"):
         parser.exit(
             2,
-            "[!] Error: VT_API_KEY environment variable is not set.\n"
-            "[*] Set VT_API_KEY or use --no-vt for local mode.\n",
+            "[ERROR] VT_API_KEY environment variable is not set.\n"
+            "        Set VT_API_KEY or use --no-vt for local mode.\n",
         )

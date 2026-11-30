@@ -39,10 +39,10 @@ def main() -> None:
     except (OSError, UnicodeDecodeError) as exc:
         parser.exit(
             1,
-            f"[!] Error: Cannot read log file '{args.log}': {exc}\n",
+            f"[ERROR] Cannot read log file '{args.log}': {exc}\n",
         )
     except ValueError as exc:
-        parser.exit(2, f"[!] Error: {exc}\n")
+        parser.exit(2, f"[ERROR] {exc}\n")
 
     display.start_results(len(summaries))
 
@@ -112,7 +112,7 @@ def main() -> None:
         except OSError as exc:
             parser.exit(
                 1,
-                f"[!] Error: Cannot write CSV file '{args.output}': {exc}\n",
+                f"[ERROR] Cannot write CSV file '{args.output}': {exc}\n",
             )
 
         display.exported(args.output)
