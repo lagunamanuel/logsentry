@@ -1,5 +1,5 @@
 from unittest.mock import patch
-from logsentry.parser import IPSummary
+from logsentry.parser import AnalysisDiagnostics, IPSummary
 import pytest
 import requests
 from logsentry.main import evaluate_vt_data, main
@@ -51,7 +51,10 @@ def test_main_passes_detection_parameters(
         main()
 
     extract.assert_called_once_with(
-        "auth.log", threshold, window_seconds=window_seconds,
+        "auth.log",
+        threshold,
+        window_seconds=window_seconds,
+        diagnostics=AnalysisDiagnostics(),
     )
     check_vt.assert_not_called()
     captured = capsys.readouterr()

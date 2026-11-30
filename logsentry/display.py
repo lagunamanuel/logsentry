@@ -337,6 +337,19 @@ class ConsoleDisplay:
             self._stream,
         )
 
+    def warn_assumed_year(self, year: int) -> None:
+        """
+        Explains the interpretation of valid yearless syslog timestamps.
+
+        Args:
+            year (int): Year actually used by the parser.
+        """
+        self._message(
+            f"[WARN] Syslog timestamps lack a year; assumed {year}.\n"
+            "       Year rollover is not inferred.",
+            "yellow",
+            error=True,
+        )
     def warn_mixed_timestamps(self, ip: str) -> None:
         """Explains why global first/last timestamps are unavailable."""
         self._message(

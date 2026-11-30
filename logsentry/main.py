@@ -3,7 +3,7 @@ import os
 from logsentry.api import check_ip_virustotal, summarize_vt_data
 from logsentry.cli import build_parser, validate_args
 from logsentry.display import ConsoleDisplay, report_vt_result
-from logsentry.parser import analyze_log, is_public_ip
+from logsentry.parser import AnalysisDiagnostics, analyze_log, is_public_ip
 from logsentry.reporter import context_fields
 
 
@@ -30,11 +30,13 @@ def main() -> None:
     )
     started_at = time.monotonic()
     exported_size = None
+    diagnostics = AnalysisDiagnostics()
     try:
         summaries = analyze_log(
             args.log,
             args.threshold,
             window_seconds=args.window,
+            diagnostics=diagnostics,
         )
     except (OSError, UnicodeDecodeError) as exc:
         parser.exit(
@@ -44,6 +46,8 @@ def main() -> None:
     except ValueError as exc:
         parser.exit(2, f"[ERROR] {exc}\n")
 
+    if diagnostics.assumed_year is not None:
+        display.warn_assumed_year(diagnostics.assumed_year)
     display.start_results(len(summaries))
 
     total = len(summaries)
