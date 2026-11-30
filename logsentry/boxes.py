@@ -195,3 +195,72 @@ def render_ip_context(
         colorize(ip_label, "yellow", enabled=use_color),
         1,
     )
+def render_lookup_context(
+    summary: IPSummary,
+    *,
+    width: int = 72,
+    use_unicode: bool = True,
+    use_color: bool = False,
+) -> str:
+    """
+    Renders an IP-only box for a separate enrichment phase.
+
+    Omits local authentication context. The presenter can insert a
+    VirusTotal status before the closing spacer and border.
+
+    Args:
+        summary (IPSummary): Summary whose IP identifies the lookup.
+        width (int): Total box width, including borders.
+        use_unicode (bool): Use Unicode borders instead of ASCII.
+        use_color (bool): Highlight the IP using ANSI yellow.
+
+    Returns:
+        str: Multiline box identifying the IP without local context.
+
+    Raises:
+        ValueError: If width is less than 40 characters.
+    """
+    if width < 40:
+        raise ValueError("Box width must be at least 40 characters")
+
+    if use_unicode:
+        top_left, top_right = "┌", "┐"
+        bottom_left, bottom_right = "└", "┘"
+        horizontal, vertical = "─", "│"
+    else:
+        top_left = top_right = bottom_left = bottom_right = "+"
+        horizontal, vertical = "-", "|"
+
+    ip_label = f"[IP] {_safe_text(summary.ip)}"
+    title = f"{horizontal} {ip_label} "
+    title_fits = len(title) <= width - 2
+    top = (
+        title.ljust(width - 2, horizontal)
+        if title_fits
+        else horizontal * (width - 2)
+    )
+    lines = [f"{top_left}{top}{top_right}"]
+    inner_width = width - 4
+    spacer = f"{vertical} {' ' * inner_width} {vertical}"
+
+    if not title_fits:
+        lines.append(spacer)
+        for part in textwrap.wrap(
+            ip_label,
+            width=inner_width,
+            break_long_words=True,
+            break_on_hyphens=False,
+        ):
+            lines.append(
+                f"{vertical} {part.ljust(inner_width)} {vertical}"
+            )
+
+    lines.extend([
+        spacer,
+        f"{bottom_left}{horizontal * (width - 2)}{bottom_right}",
+    ])
+    return "\n".join(lines).replace(
+        ip_label,
+        colorize(ip_label, "yellow", enabled=use_color),
+        1,
+    )

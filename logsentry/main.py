@@ -20,8 +20,14 @@ def main() -> None:
     args = parser.parse_args()
     validate_args(parser, args)
     display = ConsoleDisplay()
-    display.start_analysis(args.log, args.threshold, args.window, args.no_vt)
-
+    local_first = args.local_first and not args.no_vt
+    display.start_analysis(
+        args.log,
+        args.threshold,
+        args.window,
+        args.no_vt,
+        local_first=local_first,
+    )
     started_at = time.monotonic()
     exported_size = None
     try:
@@ -45,6 +51,15 @@ def main() -> None:
     interrupted = False
 
     try:
+        if local_first:
+            for summary in summaries:
+                display.show_ip(summary)
+                if summary.timestamps_mixed:
+                    display.warn_mixed_timestamps(summary.ip)
+
+            if summaries:
+                display.start_lookups()
+
         for index, summary in enumerate(summaries):
             ip = summary.ip
             context = context_fields(summary)
@@ -54,10 +69,17 @@ def main() -> None:
                 display.show_ip(summary)
                 result = {"ip": ip, "malicious_engines": "N/A"}
             elif not query_vt:
-                display.show_ip(summary, "N/A - non-public IP")
+                display.show_ip(
+                    summary,
+                    "N/A - non-public IP",
+                    compact=local_first,
+                )
                 result = {"ip": ip, "malicious_engines": "N/A"}
             else:
-                with display.lookup(summary) as lookup:
+                with display.lookup(
+                    summary,
+                    compact=local_first,
+                ) as lookup:
                     vt_data = check_ip_virustotal(ip, quiet=True)
                     result = summarize_vt_data(ip, vt_data)
                     lookup.complete(result["malicious_engines"])
@@ -65,7 +87,7 @@ def main() -> None:
             result.update(context)
             results.append(result)
 
-            if summary.timestamps_mixed:
+            if summary.timestamps_mixed and not local_first:
                 display.warn_mixed_timestamps(ip)
 
             if (

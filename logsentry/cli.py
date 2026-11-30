@@ -74,6 +74,7 @@ def build_parser() -> LogSentryArgumentParser:
             "EXAMPLES\n"
             "  logsentry -l auth.log --no-vt\n"
             "  logsentry -l auth.log -t 5 -w 300 -o results.csv\n"
+            "  logsentry -l auth.log --local-first -o results.csv\n"
             "\n"
             "Set VT_API_KEY for VirusTotal lookups, or use --no-vt.\n"
             "The output path must include a filename, e.g. results.csv."
@@ -110,6 +111,11 @@ def build_parser() -> LogSentryArgumentParser:
         "--no-vt",
         action="store_true",
         help="Local analysis only; skip VirusTotal lookups",
+    )
+    enrichment.add_argument(
+        "--local-first",
+        action="store_true",
+        help="Show all local context before VirusTotal lookups",
     )
     enrichment.add_argument(
         "--premium",

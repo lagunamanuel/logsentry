@@ -6,7 +6,11 @@ import os
 import sys
 from typing import Optional, TextIO
 
-from logsentry.boxes import render_box_field, render_ip_context
+from logsentry.boxes import (
+    render_box_field,
+    render_ip_context,
+    render_lookup_context,
+)
 from logsentry.branding import render_banner
 from logsentry.parser import IPSummary
 from logsentry.terminal import (
@@ -50,15 +54,17 @@ class _IPBox:
     Renders the context once. The final spacer and border are retained so
     a live lookup can complete the box without counting context rows.
     """
-
     def __init__(
         self,
         summary: IPSummary,
         capabilities: TerminalCapabilities,
+        *,
+        compact: bool = False,
     ) -> None:
         self.width = 72
         self.use_unicode = capabilities.use_unicode
-        self._context = render_ip_context(
+        renderer = render_lookup_context if compact else render_ip_context
+        self._context = renderer(
             summary,
             width=self.width,
             use_unicode=self.use_unicode,
@@ -214,6 +220,8 @@ class ConsoleDisplay:
         threshold: int,
         window_seconds: Optional[int],
         no_vt: bool,
+        *,
+        local_first: bool = False,
     ) -> None:
         """
         Displays branding and the selected analysis settings.
@@ -223,6 +231,7 @@ class ConsoleDisplay:
             threshold (int): Configured failed-attempt threshold.
             window_seconds (Optional[int]): Detection window, if enabled.
             no_vt (bool): Whether lookups are disabled.
+            local_first (bool): Display all local context before enrichment.
         """
         if self._stream.isatty():
             print(
@@ -238,34 +247,73 @@ class ConsoleDisplay:
             else "Whole file"
         )
         print(f"Threshold   {threshold} attempts - {mode}", file=self._stream)
-        print(
-            "VirusTotal  "
-            + ("Disabled (--no-vt)" if no_vt else "Enabled - Sequential"),
-            file=self._stream,
+        vt_mode = (
+            "Disabled (--no-vt)"
+            if no_vt
+            else (
+                "Enabled - Local first"
+                if local_first
+                else "Enabled - Sequential"
+            )
         )
+        print(f"VirusTotal  {vt_mode}", file=self._stream)
 
     def start_results(self, count: int) -> None:
         """Displays the detection count and results heading."""
         print(f"[*] Found {count} unique IPs.", file=self._stream)
         self._section("[RESULTS] DETECTED IPs")
 
-    def show_ip(self, summary: IPSummary, status: Optional[str] = None) -> None:
-        """Displays a complete local box without starting a lookup."""
+    def start_lookups(self) -> None:
+        """Introduces enrichment after all local context has been displayed."""
+        self._section("[VT] VIRUSTOTAL LOOKUPS")
+
+    def show_ip(
+            self,
+            summary: IPSummary,
+            status: Optional[str] = None,
+            *,
+            compact: bool = False,
+    ) -> None:
+        """
+        Displays a complete box without starting a lookup.
+
+        Args:
+            summary (IPSummary): IP and local authentication context.
+            status (Optional[str]): VirusTotal status, or None to omit it.
+            compact (bool): Display only the IP and optional status.
+        """
         print(file=self._stream)
-        box = _IPBox(summary, self._capabilities)
+        box = _IPBox(
+            summary,
+            self._capabilities,
+            compact=compact,
+        )
         print(box.render(status), file=self._stream, flush=True)
 
-    def lookup(self, summary: IPSummary) -> _LookupBox:
+    def lookup(
+            self,
+            summary: IPSummary,
+            *,
+            compact: bool = False,
+    ) -> _LookupBox:
         """
         Creates a context manager for one lookup's presentation.
 
         Args:
-            summary (IPSummary): Local context to display before querying.
+            summary (IPSummary): IP and local authentication context.
+            compact (bool): Omit local context from the lookup box.
 
         Returns:
             _LookupBox: Presenter whose complete method accepts the result.
         """
-        return _LookupBox(_IPBox(summary, self._capabilities), self._stream)
+        return _LookupBox(
+            _IPBox(
+                summary,
+                self._capabilities,
+                compact=compact,
+            ),
+            self._stream,
+        )
 
     def warn_mixed_timestamps(self, ip: str) -> None:
         """Explains why global first/last timestamps are unavailable."""
