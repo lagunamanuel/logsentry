@@ -59,6 +59,17 @@ class IPSummary:
     timestamps_mixed: bool = False
     window: Optional[WindowSummary] = None
 
+@dataclass
+class AnalysisDiagnostics:
+    """
+    Stores interpretation assumptions recorded during one analysis.
+
+    Attributes:
+        assumed_year (Optional[int]): Year used for valid, yearless
+            timestamps in failed authentication events, or None.
+    """
+    assumed_year: Optional[int] = None
+
 
 def is_failed_login(line: str) -> bool:
     """
@@ -253,8 +264,24 @@ _CONNECTION_END = (
 _INVALID_USER_MATCH_SECONDS = 5
 
 
-def _iter_failed_entries(lines, *, window_mode):
-    """Yield (line number, failed event, replaced line number or None)."""
+def _iter_failed_entries(
+    lines,
+    *,
+    window_mode,
+    diagnostics: Optional[AnalysisDiagnostics] = None,
+):
+    """
+    Yields failed events and records timestamp assumptions when requested.
+
+    Args:
+        lines: Iterable of log lines.
+        window_mode (bool): Whether time-window detection is enabled.
+        diagnostics (Optional[AnalysisDiagnostics]): Analysis metadata
+            updated without printing messages.
+
+    Yields:
+        tuple: Line number, failed event and replaced line number or None.
+    """
     pending = {}
     year = datetime.now().year
 
@@ -321,6 +348,12 @@ def _iter_failed_entries(lines, *, window_mode):
                     replaced = prior_line
 
         if event.kind == "failed" and (window_mode or is_failed_login(line)):
+            if (
+                diagnostics is not None
+                and event.timestamp is not None
+                and SYSLOG_TIMESTAMP.match(line) is not None
+            ):
+                diagnostics.assumed_year = year
             yield line_number, event, replaced
 
 
@@ -369,6 +402,7 @@ def analyze_log(
         threshold: int = 5,
         *,
         window_seconds: Optional[int] = None,
+        diagnostics: Optional[AnalysisDiagnostics] = None,
 ) -> list[IPSummary]:
     """
     Return global context for IPs meeting the detection threshold.
@@ -377,6 +411,16 @@ def analyze_log(
     Events without timestamps contribute to global counts only.
     Window mode selects the densest interval, preferring the earliest
     on ties, without changing the detection threshold.
+
+    Args:
+        log_path (str): Path to the UTF-8 log file.
+        threshold (int): Minimum failed-attempt count.
+        window_seconds (Optional[int]): Detection-window duration.
+        diagnostics (Optional[AnalysisDiagnostics]): Optional metadata
+            destination, reset for each analysis.
+
+    Returns:
+        list[IPSummary]: Context for IPs meeting the detection threshold.
 
     Raises:
         ValueError: For invalid parameters or mixed timestamp awareness
@@ -390,10 +434,15 @@ def analyze_log(
     if window_seconds is not None and window_seconds <= 0:
         raise ValueError("window_seconds must be positive")
 
+    if diagnostics is not None:
+        diagnostics.assumed_year = None
+
     events_by_ip = defaultdict(dict)
     with open(log_path, "r", encoding="utf-8") as file:
         for line_number, event, replaced in _iter_failed_entries(
-                file, window_mode=window_seconds is not None,
+                file,
+                window_mode=window_seconds is not None,
+                diagnostics=diagnostics,
         ):
             events = events_by_ip[event.ip]
             if replaced is not None:

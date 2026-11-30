@@ -1,5 +1,5 @@
 from unittest.mock import patch
-from logsentry.parser import IPSummary
+from logsentry.parser import AnalysisDiagnostics, IPSummary
 import pytest
 import requests
 from logsentry.main import evaluate_vt_data, main
@@ -51,13 +51,17 @@ def test_main_passes_detection_parameters(
         main()
 
     extract.assert_called_once_with(
-        "auth.log", threshold, window_seconds=window_seconds,
+        "auth.log",
+        threshold,
+        window_seconds=window_seconds,
+        diagnostics=AnalysisDiagnostics(),
     )
     check_vt.assert_not_called()
     captured = capsys.readouterr()
-    assert "IP 1.2.3.4 found (Skipping VirusTotal)" in captured.out
-    assert "[*] Elapsed time:" in captured.out
-    assert "[*] CSV size:" not in captured.out
+    assert "[IP] 1.2.3.4" in captured.out
+    assert "VirusTotal  Disabled (--no-vt)" in captured.out
+    assert "[DONE] Elapsed time:" in captured.out
+    assert "[FILE] CSV size:" not in captured.out
 
 
 @pytest.mark.parametrize(
@@ -65,11 +69,11 @@ def test_main_passes_detection_parameters(
     [
         (
                 ["--window", "0"],
-                "[!] Error: --window must be a positive number of seconds",
+                "[ERROR] --window must be a positive number of seconds",
         ),
         (
                 ["--window", "-1"],
-                "[!] Error: --window must be a positive number of seconds",
+                "[ERROR] --window must be a positive number of seconds",
         ),
         (
                 ["--window", "abc"],
@@ -81,15 +85,15 @@ def test_main_passes_detection_parameters(
         ),
         (
                 ["--window", "60", "--threshold", "0"],
-                "[!] Error: --threshold must be positive",
+                "[ERROR] --threshold must be positive",
         ),
         (
                 ["--window", "60", "--threshold", "-1"],
-                "[!] Error: --threshold must be positive",
+                "[ERROR] --threshold must be positive",
         ),
         (
                 ["-w", "0"],
-                "[!] Error: --window must be a positive number of seconds",
+                "[ERROR] --window must be a positive number of seconds",
         ),
     ],
 )
@@ -127,7 +131,7 @@ def test_main_reports_incompatible_timestamps(monkeypatch, capsys):
             main()
 
     assert exc.value.code == 2
-    assert f"[!] Error: {message}" in capsys.readouterr().err
+    assert f"[ERROR] {message}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -181,10 +185,29 @@ def test_main_local_scan_and_csv(
         (ip, "N/A") for ip in expected_ips
     ]
     captured = capsys.readouterr()
-    assert f"Found {len(expected_ips)} unique IPs." in captured.out
-    assert "[*] Elapsed time: 1:01:01" in captured.out
+    output = captured.out
+
+    assert "[SCAN] ANALYSIS" in output
+    assert "[RESULTS] DETECTED IPs" in output
+    assert "[SUMMARY] EXECUTION" in output
+
     assert (
-        f"[*] CSV size: {output_file.stat().st_size} bytes"
+            output.index("[SCAN] ANALYSIS")
+            < output.index("[RESULTS] DETECTED IPs")
+            < output.index("[SUMMARY] EXECUTION")
+    )
+
+    for ip in expected_ips:
+        assert output.count(f"[IP] {ip}") == 1
+
+    assert "Global attempts" in output
+    assert ("Window attempts" in output) == bool(extra_args)
+    assert "Skipping VirusTotal" not in output
+    assert f"[SCAN] Found {len(expected_ips)} unique IPs." in captured.out
+    assert "[FILE] Results exported to " in captured.out
+    assert "[DONE] Elapsed time: 1:01:01" in captured.out
+    assert (
+        f"[FILE] CSV size: {output_file.stat().st_size} bytes"
         in captured.out
     )
 
@@ -270,7 +293,7 @@ def test_main_exports_failed_vt_lookup_as_unavailable(tmp_path, monkeypatch):
     ) as check_vt:
         main()
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     assert _csv_ip_results(output_file) == [
         ("8.8.8.8", "N/A"),
     ]
@@ -362,7 +385,7 @@ def test_main_skips_multicast_but_keeps_csv_rows(tmp_path, monkeypatch):
     ):
         main()
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     sleep.assert_not_called()
     assert _csv_ip_results(output_file) == [
         ("224.0.0.1", "N/A"),
@@ -424,7 +447,7 @@ def test_main_rejects_output_pointing_to_input(
 
     assert exc.value.code == 2
     assert (
-            "[!] Error: --output must not refer to the input log file"
+            "[ERROR] --output must not refer to the input log file"
             in capsys.readouterr().err
     )
     extract.assert_not_called()
@@ -455,7 +478,7 @@ def test_main_rejects_invalid_threshold_without_window(
     extract.assert_not_called()
     check_vt.assert_not_called()
     assert (
-            "[!] Error: --threshold must be positive"
+            "[ERROR] --threshold must be positive"
             in capsys.readouterr().err
     )
 
@@ -481,7 +504,7 @@ def test_main_rejects_missing_vt_api_key(monkeypatch, capsys):
 
     captured = capsys.readouterr()
     assert (
-            "[!] Error: VT_API_KEY environment variable is not set."
+            "[ERROR] VT_API_KEY environment variable is not set."
             in captured.err
     )
     assert "--no-vt" in captured.err
@@ -517,7 +540,7 @@ def test_main_reports_log_read_errors(
     check_vt.assert_not_called()
 
     captured = capsys.readouterr()
-    assert "[!] Error: Cannot read log file 'auth.log':" in captured.err
+    assert "[ERROR] Cannot read log file 'auth.log':" in captured.err
     assert str(error) in captured.err
     assert "Found " not in captured.out
 
@@ -562,7 +585,7 @@ def test_main_reports_csv_write_failure(monkeypatch, capsys):
 
     captured = capsys.readouterr()
     assert (
-        "[!] Error: Cannot write CSV file 'results.csv': permission denied"
+        "[ERROR] Cannot write CSV file 'results.csv': permission denied"
         in captured.err
     )
     assert "Results exported" not in captured.out
@@ -618,18 +641,19 @@ def test_main_saves_completed_results_when_interrupted(
         else:
             pytest.fail("Cancellation must exit with status 130")
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     assert _csv_ip_results(output_file) == [
         ("8.8.8.8", "0"),
     ]
     captured = capsys.readouterr()
-    assert "[*] Elapsed time: 0:01:05" in captured.out
+    assert "[WARN] Interrupted by user." in captured.err
+    assert "[DONE] Elapsed time: 0:01:05" in captured.out
     assert (
-        f"[*] CSV size: {output_file.stat().st_size} bytes"
+        f"[FILE] CSV size: {output_file.stat().st_size} bytes"
         in captured.out
     )
     assert captured.out.index("Results exported") < captured.out.index(
-        "[*] Elapsed time:"
+        "[DONE] Elapsed time:"
     )
 
 def test_main_interrupt_without_output_exits_130(monkeypatch):
@@ -655,7 +679,7 @@ def test_main_interrupt_without_output_exits_130(monkeypatch):
             main()
 
     assert exc.value.code == 130
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
 
 
 def test_second_interrupt_during_csv_export_propagates(
@@ -754,7 +778,7 @@ def test_main_exports_context_without_changing_vt_lookup(
     ):
         main()
 
-    check_vt.assert_called_once_with("8.8.8.8")
+    check_vt.assert_called_once_with("8.8.8.8", quiet=True)
     sleep.assert_not_called()
 
     with output_file.open(encoding="utf-8", newline="") as file:
@@ -774,5 +798,146 @@ def test_main_exports_context_without_changing_vt_lookup(
     assert json.loads(row["window_users"]) == {"root": 2, "admin": 1}
 
     captured = capsys.readouterr()
-    assert "Global attempts: 4" in captured.out
-    assert "Window attempts: 3" in captured.out
+    assert "Global attempts  4" in captured.out
+    assert "Window attempts  3" in captured.out
+
+def test_main_help_shows_eye_version_and_grouped_options(
+    monkeypatch, capsys,
+):
+    from importlib.metadata import version
+
+    monkeypatch.setattr("sys.argv", ["logsentry", "--help"])
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm")
+
+    with pytest.raises(SystemExit) as exc:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        main()
+
+    assert exc.value.code == 0
+    output = capsys.readouterr().out
+
+    assert output.startswith("\n")
+    assert "__..---..__" in output
+    assert f"LogSentry v{version('logsentry')}" in output
+    assert "INPUT AND DETECTION" in output
+    assert "VIRUSTOTAL AND DISPLAY" in output
+    assert "OUTPUT" in output
+    assert "EXAMPLES" in output
+    assert "--premium" in output
+    assert "--no-vt" in output
+    assert "\x1b[36mINPUT AND DETECTION:\x1b[0m" in output
+
+
+def test_main_interactive_scan_separates_banner_from_command(
+    monkeypatch, capsys,
+):
+    """Leave a blank line before the interactive execution banner."""
+    monkeypatch.setattr(
+        "sys.argv",
+        ["logsentry", "-l", "auth.log", "--no-vt"],
+    )
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm")
+
+    with patch("logsentry.main.analyze_log", return_value=[]):
+        main()
+
+    output = capsys.readouterr().out
+    assert output.startswith("\n")
+    assert "__..---..__" in output
+    assert output.index("__..---..__") < output.index("[SCAN] ANALYSIS")
+
+
+def test_main_redirected_output_has_no_decorative_banner(
+    monkeypatch, capsys,
+):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["logsentry", "-l", "auth.log", "--no-vt"],
+    )
+    monkeypatch.setattr("sys.stdout.isatty", lambda: False)
+
+    with patch("logsentry.main.analyze_log", return_value=[]):
+        main()
+
+    output = capsys.readouterr().out
+
+    assert "[SCAN] ANALYSIS" in output
+    assert "__..---..__" not in output
+    assert "/ ___|" not in output
+    assert "\x1b" not in output
+
+@pytest.mark.parametrize("premium", [False, True])
+def test_main_displays_vt_inside_boxes_and_preserves_delays(
+    monkeypatch, capsys, premium,
+):
+    from unittest.mock import call
+
+    monkeypatch.setenv("VT_API_KEY", "fake_key")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: False)
+
+    argv = ["logsentry", "-l", "auth.log", "-t", "1"]
+    if premium:
+        argv.append("--premium")
+    monkeypatch.setattr("sys.argv", argv)
+
+    def response(malicious):
+        return {
+            "data": {
+                "attributes": {
+                    "last_analysis_stats": {"malicious": malicious},
+                },
+            },
+        }
+
+    with (
+        patch(
+            "logsentry.main.analyze_log",
+            return_value=[_summary("8.8.8.8"), _summary("1.1.1.1")],
+        ),
+        patch(
+            "logsentry.main.check_ip_virustotal",
+            side_effect=[response(0), response(3)],
+        ) as check_vt,
+        patch("logsentry.main.time.sleep") as sleep,
+    ):
+        main()
+
+    assert check_vt.call_args_list == [
+        call("8.8.8.8", quiet=True),
+        call("1.1.1.1", quiet=True),
+    ]
+
+    if premium:
+        sleep.assert_not_called()
+    else:
+        assert sleep.call_args_list == [call(1)] * 15
+
+    output = capsys.readouterr().out
+    lines = output.splitlines()
+
+    for ip, expected in [
+        ("8.8.8.8", "0 engines flagged"),
+        ("1.1.1.1", "3 engines flagged"),
+    ]:
+        start = next(
+            index for index, line in enumerate(lines)
+            if f"[IP] {ip}" in line
+        )
+        end = next(
+            index for index in range(start + 1, len(lines))
+            if lines[index].startswith("+")
+        )
+        box = "\n".join(lines[start:end + 1])
+
+        assert any(
+            "VirusTotal" in line and expected in line
+            for line in box.splitlines()
+        )
+
+    assert output.count("[IP] 8.8.8.8") == 1
+    assert output.count("[IP] 1.1.1.1") == 1
+    assert "\x1b" not in output
+    assert "\r" not in output
+    assert "VirusTotal: clean" not in output
