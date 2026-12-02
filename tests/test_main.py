@@ -38,7 +38,7 @@ def test_main_passes_detection_parameters(
     monkeypatch.delenv("VT_API_KEY", raising=False)
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt"] + extra_args,
+        ["logsentry", "-l", "auth.log"] + extra_args,
     )
 
     with (
@@ -59,7 +59,7 @@ def test_main_passes_detection_parameters(
     check_vt.assert_not_called()
     captured = capsys.readouterr()
     assert "[IP] 1.2.3.4" in captured.out
-    assert "VirusTotal  Disabled (--no-vt)" in captured.out
+    assert "VirusTotal  Disabled (local analysis)" in captured.out
     assert "[DONE] Elapsed time:" in captured.out
     assert "[FILE] CSV size:" not in captured.out
 
@@ -103,7 +103,7 @@ def test_main_rejects_invalid_window_arguments(
     """Reject invalid arguments before reading the log."""
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt"] + extra_args,
+        ["logsentry", "-l", "auth.log"] + extra_args,
     )
 
     with patch("logsentry.main.analyze_log") as extract:
@@ -119,7 +119,7 @@ def test_main_reports_incompatible_timestamps(monkeypatch, capsys):
     """Report timezone ambiguity using the project's error-message style."""
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt", "--window", "60"],
+        ["logsentry", "-l", "auth.log", "--window", "60"],
     )
     message = "Cannot mix timezone-aware and naive timestamps"
 
@@ -166,7 +166,6 @@ def test_main_local_scan_and_csv(
             "logsentry",
             "-l", str(log_file),
             "-t", "2",
-            "--no-vt",
             "-o", str(output_file),
         ] + extra_args,
     )
@@ -281,6 +280,7 @@ def test_main_exports_failed_vt_lookup_as_unavailable(tmp_path, monkeypatch):
         "sys.argv",
         [
             "logsentry",
+            "--vt",
             "-l", str(log_file),
             "-t", "1",
             "-o", str(output_file),
@@ -313,6 +313,7 @@ def test_main_continues_after_vt_timeout(tmp_path, monkeypatch):
         "sys.argv",
         [
             "logsentry",
+            "--vt",
             "-l", str(log_file),
             "-t", "1",
             "-o", str(output_file),
@@ -362,6 +363,7 @@ def test_main_skips_multicast_but_keeps_csv_rows(tmp_path, monkeypatch):
         "sys.argv",
         [
             "logsentry",
+            "--vt",
             "-l", str(log_file),
             "-t", "1",
             "-o", str(output_file),
@@ -430,7 +432,6 @@ def test_main_rejects_output_pointing_to_input(
         "logsentry",
         "-l", str(log_file),
         "-t", "1",
-        "--no-vt",
         "-o", output,
     ]
     if window_seconds is not None:
@@ -464,7 +465,7 @@ def test_main_rejects_invalid_threshold_without_window(
     """Reject non-positive thresholds before reading or querying VT."""
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt", flag, threshold],
+        ["logsentry", "-l", "auth.log", flag, threshold],
     )
 
     with (
@@ -488,7 +489,7 @@ def test_main_rejects_missing_vt_api_key(monkeypatch, capsys):
     monkeypatch.delenv("VT_API_KEY", raising=False)
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log"],
+        ["logsentry", "-l", "auth.log", "--vt"],
     )
 
     with (
@@ -507,7 +508,7 @@ def test_main_rejects_missing_vt_api_key(monkeypatch, capsys):
             "[ERROR] VT_API_KEY environment variable is not set."
             in captured.err
     )
-    assert "--no-vt" in captured.err
+    assert "local analysis" in captured.err
 @pytest.mark.parametrize("window_seconds", [None, 60])
 @pytest.mark.parametrize(
     "error",
@@ -523,7 +524,7 @@ def test_main_reports_log_read_errors(
     monkeypatch, capsys, window_seconds, error,
 ):
     """Both real parsing paths must report read errors without continuing."""
-    argv = ["logsentry", "-l", "auth.log", "--no-vt"]
+    argv = ["logsentry", "-l", "auth.log"]
     if window_seconds is not None:
         argv.extend(["--window", str(window_seconds)])
     monkeypatch.setattr("sys.argv", argv)
@@ -548,7 +549,7 @@ def test_main_reports_csv_write_failure(monkeypatch, capsys):
     """A failed export must exit unsuccessfully without announcing success."""
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt", "-o", "results.csv"],
+        ["logsentry", "-l", "auth.log", "-o", "results.csv"],
     )
 
     with (
@@ -600,6 +601,7 @@ def test_main_saves_completed_results_when_interrupted(
         "sys.argv",
         [
             "logsentry",
+            "--vt",
             "-l", "auth.log",
             "-t", "1",
             "-o", str(output_file),
@@ -660,7 +662,7 @@ def test_main_interrupt_without_output_exits_130(monkeypatch):
     monkeypatch.setenv("VT_API_KEY", "fake_key")
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "-t", "1"],
+        ["logsentry", "-l", "auth.log", "-t", "1", "--vt"],
     )
     vt_data = {
         "data": {
@@ -689,7 +691,7 @@ def test_second_interrupt_during_csv_export_propagates(
     monkeypatch.setenv("VT_API_KEY", "fake_key")
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "-t", "1", "-o", str(output_file)],
+        ["logsentry", "-l", "auth.log", "-t", "1", "--vt", "-o", str(output_file)],
     )
     vt_data = {
         "data": {
@@ -762,6 +764,7 @@ def test_main_exports_context_without_changing_vt_lookup(
         "sys.argv",
         [
             "logsentry",
+            "--vt",
             "-l", str(log_file),
             "-t", "3",
             "-w", "60",
@@ -824,8 +827,8 @@ def test_main_help_shows_eye_version_and_grouped_options(
     assert "VIRUSTOTAL AND DISPLAY" in output
     assert "OUTPUT" in output
     assert "EXAMPLES" in output
-    assert "--premium" in output
-    assert "--no-vt" in output
+    assert "--vt" in output
+    assert "--vt-premium" in output
     assert "\x1b[36mINPUT AND DETECTION:\x1b[0m" in output
 
 
@@ -835,7 +838,7 @@ def test_main_interactive_scan_separates_banner_from_command(
     """Leave a blank line before the interactive execution banner."""
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt"],
+        ["logsentry", "-l", "auth.log"],
     )
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     monkeypatch.setenv("TERM", "xterm")
@@ -854,7 +857,7 @@ def test_main_redirected_output_has_no_decorative_banner(
 ):
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", "auth.log", "--no-vt"],
+        ["logsentry", "-l", "auth.log"],
     )
     monkeypatch.setattr("sys.stdout.isatty", lambda: False)
 
@@ -878,8 +881,7 @@ def test_main_displays_vt_inside_boxes_and_preserves_delays(
     monkeypatch.setattr("sys.stdout.isatty", lambda: False)
 
     argv = ["logsentry", "-l", "auth.log", "-t", "1"]
-    if premium:
-        argv.append("--premium")
+    argv.append("--vt-premium" if premium else "--vt")
     monkeypatch.setattr("sys.argv", argv)
 
     def response(malicious):

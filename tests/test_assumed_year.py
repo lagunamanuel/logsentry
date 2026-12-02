@@ -25,10 +25,10 @@ def fixed_year(monkeypatch):
 @pytest.mark.parametrize(
     "options",
     [
-        ["--no-vt"],
-        ["--no-vt", "--local-first"],
         [],
         ["--local-first"],
+        ["--vt"],
+        ["--vt", "--local-first"],
     ],
 )
 def test_assumed_year_warning_once_preserves_context_and_csv(
@@ -105,7 +105,7 @@ def test_assumed_year_warning_without_selected_ips(
     monkeypatch.delenv("VT_API_KEY", raising=False)
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", str(log_file), "-t", "5", "--no-vt"],
+        ["logsentry", "-l", str(log_file), "-t", "5"],
     )
 
     main()
@@ -150,7 +150,7 @@ def test_no_assumed_year_warning_without_valid_syslog_failures(
     monkeypatch.delenv("VT_API_KEY", raising=False)
     monkeypatch.setattr(
         "sys.argv",
-        ["logsentry", "-l", str(log_file), "-t", "1", "--no-vt"],
+        ["logsentry", "-l", str(log_file), "-t", "1"],
     )
 
     main()

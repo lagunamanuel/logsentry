@@ -241,7 +241,7 @@ class ConsoleDisplay:
         log_path: str,
         threshold: int,
         window_seconds: Optional[int],
-        no_vt: bool,
+        vt_enabled: bool,
         *,
         local_first: bool = False,
     ) -> None:
@@ -252,7 +252,7 @@ class ConsoleDisplay:
             log_path (str): Input path selected by the user.
             threshold (int): Configured failed-attempt threshold.
             window_seconds (Optional[int]): Detection window, if enabled.
-            no_vt (bool): Whether lookups are disabled.
+            vt_enabled (bool): Whether external lookups were explicitly enabled.
             local_first (bool): Display all local context before enrichment.
         """
         if self._stream.isatty():
@@ -270,8 +270,8 @@ class ConsoleDisplay:
         )
         print(f"Threshold   {threshold} attempts - {mode}", file=self._stream)
         vt_mode = (
-            "Disabled (--no-vt)"
-            if no_vt
+            "Disabled (local analysis)"
+            if not vt_enabled
             else (
                 "Enabled - Local first"
                 if local_first

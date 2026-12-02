@@ -103,17 +103,18 @@ def build_parser() -> LogSentryArgumentParser:
     """
     parser = LogSentryArgumentParser(
         description=(
-            "Analyze SSH authentication failures and enrich IPs "
-            "with VirusTotal."
+            "Analyze SSH authentication failures locally, "
+            "with optional VirusTotal enrichment."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "EXAMPLES\n"
-            "  logsentry -l auth.log --no-vt\n"
+            "  logsentry -l auth.log\n"
             "  logsentry -l auth.log -t 5 -w 300 -o results.csv\n"
-            "  logsentry -l auth.log --local-first -o results.csv\n"
+            "  logsentry -l auth.log --vt --local-first -o results.csv\n"
             "\n"
-            "Set VT_API_KEY for VirusTotal lookups, or use --no-vt.\n"
+            "Local analysis is the default.\n"
+            "Set VT_API_KEY to use --vt or --vt-premium.\n"
             "The output path must include a filename, e.g. results.csv."
         ),
     )
@@ -144,20 +145,26 @@ def build_parser() -> LogSentryArgumentParser:
     )
 
     enrichment = parser.add_argument_group("VIRUSTOTAL AND DISPLAY")
-    enrichment.add_argument(
-        "--no-vt",
-        action="store_true",
-        help="Local analysis only; skip VirusTotal lookups",
+    vt_modes = enrichment.add_mutually_exclusive_group()
+    vt_modes.add_argument(
+        "--vt",
+        dest="vt_mode",
+        action="store_const",
+        const="standard",
+        default=None,
+        help="Enable VirusTotal lookups with delays; requires VT_API_KEY",
+    )
+    vt_modes.add_argument(
+        "--vt-premium",
+        dest="vt_mode",
+        action="store_const",
+        const="premium",
+        help="Enable VirusTotal without delays; requires appropriate API quota",
     )
     enrichment.add_argument(
         "--local-first",
         action="store_true",
-        help="Show all local context before VirusTotal lookups",
-    )
-    enrichment.add_argument(
-        "--premium",
-        action="store_true",
-        help="Premium API only: skip the delay between lookups",
+        help="Show all local context before enrichment; only affects VT modes",
     )
 
     output = parser.add_argument_group("OUTPUT")
@@ -219,9 +226,9 @@ def validate_args(
                 "[ERROR] --output must not refer to the input log file\n",
             )
 
-    if not args.no_vt and not os.environ.get("VT_API_KEY"):
+    if args.vt_mode is not None and not os.environ.get("VT_API_KEY"):
         parser.exit(
             2,
             "[ERROR] VT_API_KEY environment variable is not set.\n"
-            "        Set VT_API_KEY or use --no-vt for local mode.\n",
+            "        Omit --vt and --vt-premium for local analysis.\n",
         )
