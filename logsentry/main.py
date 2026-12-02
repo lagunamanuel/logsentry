@@ -20,12 +20,14 @@ def main() -> None:
     args = parser.parse_args()
     validate_args(parser, args)
     display = ConsoleDisplay()
-    local_first = args.local_first and not args.no_vt
+    vt_enabled = args.vt_mode is not None
+    premium = args.vt_mode == "premium"
+    local_first = args.local_first and vt_enabled
     display.start_analysis(
         args.log,
         args.threshold,
         args.window,
-        args.no_vt,
+        vt_enabled,
         local_first=local_first,
     )
     started_at = time.monotonic()
@@ -67,9 +69,9 @@ def main() -> None:
         for index, summary in enumerate(summaries):
             ip = summary.ip
             context = context_fields(summary)
-            query_vt = not args.no_vt and is_public_ip(ip)
+            query_vt = vt_enabled and is_public_ip(ip)
 
-            if args.no_vt:
+            if not vt_enabled:
                 display.show_ip(summary)
                 result = {"ip": ip, "malicious_engines": "N/A"}
             elif not query_vt:
@@ -96,7 +98,7 @@ def main() -> None:
 
             if (
                 index < total - 1
-                and not args.premium
+                and not premium
                 and query_vt
             ):
                 display.start_wait()

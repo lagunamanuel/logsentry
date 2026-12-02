@@ -41,6 +41,8 @@ logsentry --help
 
 The development branch may include features not yet available in the latest release.
 
+**CLI change in 1.4.1:** analysis is local by default. Request enrichment with `--vt` or `--vt-premium`; the former `--no-vt` and `--premium` options have been removed.
+
 <details>
 <summary>Install from source instead</summary>
 
@@ -64,25 +66,28 @@ Alternatively, run `pipx install .` from the checkout to install the command in 
 **Local analysis — no API key or external requests:**
 
 ```bash
-logsentry -l auth.log --no-vt
+logsentry -l auth.log
 ```
 
 **Optional VirusTotal enrichment:**
 
 ```bash
 export VT_API_KEY="your_api_key_here"
-logsentry -l auth.log
+logsentry -l auth.log --vt
 ```
 
-The default threshold is **5 counted failed attempts per IP across the whole file**. Only selected, globally routable unicast IPs are queried; usernames, timestamps and log contents are never sent to VirusTotal.
+The default threshold is **5 counted failed attempts per IP across the whole file**. No external requests are made unless `--vt` or `--vt-premium` is supplied, even when `VT_API_KEY` is configured. With enrichment enabled, only selected, globally routable unicast IPs are queried; usernames, timestamps and log contents are never sent to VirusTotal.
 
 ## Display modes
 
 | Mode | Command | What appears |
 | --- | --- | --- |
-| **Sequential** — default | `logsentry -l auth.log` | One context box with its VT lookup, then the next IP |
-| **Local first** | `logsentry -l auth.log --local-first` | All local context first, then compact IP + VT boxes |
-| **Local only** | `logsentry -l auth.log --no-vt` | Context boxes only; no external requests |
+| **Local only** — default | `logsentry -l auth.log` | Context boxes only; no external requests |
+| **Sequential enrichment** | `logsentry -l auth.log --vt` | One context box with its VT lookup, then the next IP |
+| **Local-first enrichment** | `logsentry -l auth.log --vt --local-first` | All local context first, then compact IP + VT boxes |
+| **Premium enrichment** | `logsentry -l auth.log --vt-premium` | VT lookups without delays; combine with `--local-first` if desired |
+
+Screenshots illustrate the v1.4.0 layout. Use the commands in this README for the current CLI.
 
 ### Local first: inspect context before enrichment
 
@@ -99,7 +104,7 @@ The default threshold is **5 counted failed attempts per IP across the whole fil
 
 Click either panel to enlarge. These are consecutive excerpts from the [same execution](docs/screenshots/local-first.png), not separate analyses.
 
-`--local-first` changes presentation, not detection, lookup order or rate limits. Combined with `--no-vt`, it behaves like local-only mode.
+`--local-first` changes presentation, not detection, lookup order or rate limits. Without an explicit VT mode it has no effect and does not enable external requests.
 
 <details>
 <summary>View a complete sequential execution</summary>
@@ -112,10 +117,10 @@ Click either panel to enlarge. These are consecutive excerpts from the [same exe
 
 ```bash
 # At least 10 counted failures per IP across the whole file.
-logsentry -l auth.log -t 10 --no-vt
+logsentry -l auth.log -t 10
 
 # At least 5 counted failures per IP within an inclusive 60-second window.
-logsentry -l auth.log -t 5 -w 60 --no-vt
+logsentry -l auth.log -t 5 -w 60
 ```
 
 <details>
@@ -126,22 +131,22 @@ logsentry -l auth.log -t 5 -w 60 --no-vt
 | `-l`, `--log LOG` | Required UTF-8 SSH authentication log |
 | `-t`, `--threshold N` | Positive failed-attempt threshold; default `5` |
 | `-w`, `--window SECONDS` | Positive window duration; disabled by default |
-| `--no-vt` | Disable external lookups; no API key required |
-| `--local-first` | Show all local context before enrichment |
-| `--premium` | Skip lookup delays; intended for Premium API access, not a way around free-tier quotas |
+| `--vt` | Enable VirusTotal lookups with delays; requires `VT_API_KEY` |
+| `--vt-premium` | Enable VirusTotal lookups without delays; requires `VT_API_KEY` and appropriate API quota |
+| `--local-first` | Show all local context before enrichment; has no effect without a VT mode |
 | `-o`, `--output FILE` | CSV destination, including a filename; must not refer to the input log, even through links |
 | `-h`, `--help` | Show grouped help and examples |
 
-Interactive help (click to enlarge):
+`--vt` and `--vt-premium` are mutually exclusive. Neither option verifies your account's subscription or increases its quota.
 
-[![LogSentry help with grouped input, VirusTotal, display and output options](docs/screenshots/help.png)](docs/screenshots/help.png)
+Run `logsentry --help` for the current interactive help.
 
 </details>
 
 ## Results and export
 
 ```bash
-logsentry -l auth.log --local-first -o results.csv
+logsentry -l auth.log --vt --local-first -o results.csv
 ```
 
 | VirusTotal result | Interpretation |
@@ -150,7 +155,7 @@ logsentry -l auth.log --local-first -o results.csv
 | `0` | A valid count of zero; **not a guarantee that the IP is safe** |
 | `N/A` | Lookup disabled, IP ineligible, or valid data unavailable |
 
-**Privacy and quotas.** `--no-vt` makes no external requests. With enrichment enabled, selected public IPs are sent to VirusTotal. A 15-second delay follows public-IP lookups while results remain; `--premium` skips delays, not animations. Your account's quotas and [VirusTotal's terms](https://docs.virustotal.com/docs/please-give-me-an-api-key) still apply.
+**Privacy and quotas.** Local analysis makes no external requests and needs no API key. Both VT modes require `VT_API_KEY` and send selected public IPs to VirusTotal. With `--vt`, a 15-second delay follows public-IP lookups while results remain; `--vt-premium` skips delays, not animations. Your account's quotas and [VirusTotal's terms](https://docs.virustotal.com/docs/please-give-me-an-api-key) still apply.
 
 **Cancellation.** Press Ctrl+C once to export completed IP results when `-o` is set, then exit with status `130`. Merely displaying local context does not complete an IP: pending or interrupted lookups are excluded, while completed unsuccessful lookups are included as `N/A`. A second interrupt during saving is not intercepted.
 

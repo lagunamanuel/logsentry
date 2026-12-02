@@ -79,7 +79,7 @@ def test_display_indicators_respect_each_output_stream(
 @pytest.mark.parametrize(
     "extra_args, expected",
     [
-        ([], "VT_API_KEY environment variable is not set."),
+        (["--vt"], "VT_API_KEY environment variable is not set."),
         (["--threshold", "abc"], "invalid int value"),
         (["--unknown-option"], "unrecognized arguments"),
     ],

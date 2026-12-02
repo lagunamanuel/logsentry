@@ -52,9 +52,7 @@ def test_local_first_displays_all_context_before_querying(
 ):
     """Expose every local summary before enrichment without repeating it."""
     log_file, output_file = scan_files
-    options = ["--local-first"]
-    if premium:
-        options.append("--premium")
+    options = ["--local-first", "--vt-premium" if premium else "--vt"]
     monkeypatch.setattr(
         "sys.argv", _argv(log_file, output_file, *options),
     )
@@ -119,7 +117,7 @@ def test_local_first_displays_all_context_before_querying(
     assert "\r" not in output
 
 
-def test_local_first_with_no_vt_is_identical_to_local_mode(
+def test_local_first_without_vt_is_identical_to_local_mode(
     scan_files, monkeypatch, capsys,
 ):
     """The display-order option must have no effect when VT is disabled."""
@@ -133,8 +131,8 @@ def test_local_first_with_no_vt_is_identical_to_local_mode(
         patch("logsentry.main.time.sleep") as sleep,
     ):
         for options in [
-            ["--no-vt"],
-            ["--no-vt", "--local-first"],
+            [],
+            ["--local-first"],
         ]:
             monkeypatch.setattr(
                 "sys.argv", _argv(log_file, output_file, *options),
@@ -171,7 +169,7 @@ def test_local_first_cancellation_exports_only_completed_ips(
     log_file, output_file = scan_files
     monkeypatch.setattr(
         "sys.argv",
-        _argv(log_file, output_file, "--local-first"),
+        _argv(log_file, output_file, "--vt", "--local-first"),
     )
     queried = []
 

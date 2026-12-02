@@ -80,7 +80,7 @@ jobs:
 
           "$RUNNER_TEMP/smoke-env/bin/logsentry" --help
           "$RUNNER_TEMP/smoke-env/bin/logsentry" \
-            -l test.log --no-vt -o results.csv
+            -l test.log --local-first -o results.csv
 
           "$RUNNER_TEMP/smoke-env/bin/python" -I -c '
           import csv

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "logsentry"
-version = "1.4.0"
-description = "CLI tool to detect suspicious IPs in log files and check them against VirusTotal"
+version = "1.4.1"
+description = "Lightweight CLI for local SSH authentication log analysis with optional VirusTotal enrichment"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["requests"]
