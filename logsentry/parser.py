@@ -38,6 +38,20 @@ class LogEvent:
     username: str
     timestamp: Optional[datetime]
 
+@dataclass(frozen=True)
+class SourceLine:
+    """Original log text and its one-based physical line number."""
+    line_number: int
+    text: str
+
+
+@dataclass(frozen=True)
+class _FailedEntry:
+    """Counted-event candidate with optional source references."""
+    line_number: int
+    event: LogEvent
+    replaced_line_number: Optional[int] = None
+    sources: tuple[SourceLine, ...] = ()
 
 @dataclass(frozen=True)
 class WindowSummary:
@@ -269,23 +283,28 @@ def _iter_failed_entries(
     *,
     window_mode,
     diagnostics: Optional[AnalysisDiagnostics] = None,
+    capture_sources: bool = False,
 ):
     """
-    Yields failed events and records timestamp assumptions when requested.
+    Yields failed-event candidates with optional source references.
 
     Args:
         lines: Iterable of log lines.
         window_mode (bool): Whether time-window detection is enabled.
         diagnostics (Optional[AnalysisDiagnostics]): Analysis metadata
             updated without printing messages.
+        capture_sources (bool): Retain source text when explicitly enabled.
+            Defaults to False.
 
     Yields:
-        tuple: Line number, failed event and replaced line number or None.
+        _FailedEntry: Event with one-based physical line numbers,
+            an optional replacement identifier and source references.
+            Correlated entries preserve both original source lines.
     """
     pending = {}
     year = datetime.now().year
 
-    for line_number, line in enumerate(lines):
+    for line_number, line in enumerate(lines, start=1):
         stamp = ISO_TIMESTAMP.match(line) or SYSLOG_TIMESTAMP.match(line)
         process = _SSH_PROCESS.match(line, stamp.end()) if stamp else None
         key = process.groups() if process else None
@@ -300,6 +319,11 @@ def _iter_failed_entries(
             continue
 
         replaced = None
+        sources = (
+            (SourceLine(line_number, line.rstrip("\r\n")),)
+            if capture_sources and event.kind == "failed"
+            else ()
+        )
         match = EVENT_PATTERN.match(message) if process else None
 
         if key is not None and match is not None:
@@ -325,14 +349,14 @@ def _iter_failed_entries(
                     and message.startswith("Invalid user ")
                     and event.timestamp is not None
             ):
-                pending[key] = (line_number, event, port)
+                pending[key] = (line_number, event, port, sources)
             elif (
                     valid_port
                     and previous is not None
                     and message.startswith("Failed password for invalid user ")
                     and event.timestamp is not None
             ):
-                prior_line, prior_event, prior_port = previous
+                prior_line, prior_event, prior_port, prior_sources = previous
                 prior_time = prior_event.timestamp
                 current_time = event.timestamp
 
@@ -346,7 +370,7 @@ def _iter_failed_entries(
                         <= timedelta(seconds=_INVALID_USER_MATCH_SECONDS)
                 ):
                     replaced = prior_line
-
+                    sources = prior_sources + sources
         if event.kind == "failed" and (window_mode or is_failed_login(line)):
             if (
                 diagnostics is not None
@@ -354,7 +378,12 @@ def _iter_failed_entries(
                 and SYSLOG_TIMESTAMP.match(line) is not None
             ):
                 diagnostics.assumed_year = year
-            yield line_number, event, replaced
+            yield _FailedEntry(
+                line_number=line_number,
+                event=event,
+                replaced_line_number=replaced,
+                sources=sources,
+            )
 
 
 def _most_active_window(
@@ -443,11 +472,14 @@ def analyze_log(
 
     events_by_ip = defaultdict(dict)
     with open(log_path, "r", encoding="utf-8") as file:
-        for line_number, event, replaced in _iter_failed_entries(
+        for entry in _iter_failed_entries(
                 file,
                 window_mode=window_seconds is not None,
                 diagnostics=diagnostics,
         ):
+            line_number = entry.line_number
+            event = entry.event
+            replaced = entry.replaced_line_number
             if ip_filter is not None and event.ip not in ip_filter:
                 continue
             events = events_by_ip[event.ip]
