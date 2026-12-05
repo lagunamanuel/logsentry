@@ -39,6 +39,7 @@ def main() -> None:
             args.threshold,
             window_seconds=args.window,
             diagnostics=diagnostics,
+            ip_filter=args.ip,
         )
     except (OSError, UnicodeDecodeError) as exc:
         parser.exit(

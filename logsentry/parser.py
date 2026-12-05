@@ -403,6 +403,7 @@ def analyze_log(
         *,
         window_seconds: Optional[int] = None,
         diagnostics: Optional[AnalysisDiagnostics] = None,
+        ip_filter: Optional[set[str]] = None,
 ) -> list[IPSummary]:
     """
     Return global context for IPs meeting the detection threshold.
@@ -418,6 +419,9 @@ def analyze_log(
         window_seconds (Optional[int]): Detection-window duration.
         diagnostics (Optional[AnalysisDiagnostics]): Optional metadata
             destination, reset for each analysis.
+        ip_filter (Optional[set[str]]): Addresses to include. None includes
+            all addresses; an empty set selects none. Threshold and window
+            conditions still apply.
 
     Returns:
         list[IPSummary]: Context for IPs meeting the detection threshold.
@@ -444,6 +448,8 @@ def analyze_log(
                 window_mode=window_seconds is not None,
                 diagnostics=diagnostics,
         ):
+            if ip_filter is not None and event.ip not in ip_filter:
+                continue
             events = events_by_ip[event.ip]
             if replaced is not None:
                 del events[replaced]

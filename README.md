@@ -123,6 +123,25 @@ logsentry -l auth.log -t 10
 logsentry -l auth.log -t 5 -w 60
 ```
 
+### Filter specific IPs
+
+```bash
+# Analyze one source IPv4.
+logsentry -l auth.log --ip 8.8.8.8
+
+# Select multiple addresses while keeping threshold and window conditions.
+logsentry -l auth.log --ip 8.8.8.8 --ip 1.1.1.1 -t 5 -w 60
+```
+
+Repeat `--ip` to select multiple addresses. Without it, all source IPv4
+addresses are considered. Duplicate filters do not duplicate results,
+and results retain their original file order.
+
+Filtering does not bypass the threshold or time window. Only matching,
+qualifying IPs appear in the output and CSV or receive optional
+VirusTotal enrichment; non-public IPs still remain local. Hostnames,
+CIDR ranges and IPv6 are not accepted.
+
 <details>
 <summary>All command-line options</summary>
 
@@ -131,6 +150,7 @@ logsentry -l auth.log -t 5 -w 60
 | `-l`, `--log LOG` | Required UTF-8 SSH authentication log |
 | `-t`, `--threshold N` | Positive failed-attempt threshold; default `5` |
 | `-w`, `--window SECONDS` | Positive window duration; disabled by default |
+| `--ip IPv4` | Restrict analysis to this address; repeat to select multiple IPs |
 | `--vt` | Enable VirusTotal lookups with delays; requires `VT_API_KEY` |
 | `--vt-premium` | Enable VirusTotal lookups without delays; requires `VT_API_KEY` and appropriate API quota |
 | `--local-first` | Show all local context before enrichment; has no effect without a VT mode |

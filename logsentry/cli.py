@@ -6,7 +6,7 @@ import argparse
 import os
 import sys
 from typing import Optional
-
+import ipaddress
 from logsentry.branding import render_banner
 from logsentry.terminal import colorize, detect_terminal
 
@@ -112,6 +112,7 @@ def build_parser() -> LogSentryArgumentParser:
             "  logsentry -l auth.log\n"
             "  logsentry -l auth.log -t 5 -w 300 -o results.csv\n"
             "  logsentry -l auth.log --vt --local-first -o results.csv\n"
+            "  logsentry -l auth.log --ip 8.8.8.8 --ip 1.1.1.1\n"
             "\n"
             "Local analysis is the default.\n"
             "Set VT_API_KEY to use --vt or --vt-premium.\n"
@@ -142,6 +143,12 @@ def build_parser() -> LogSentryArgumentParser:
         type=int,
         metavar="SECONDS",
         help="Require the threshold within this many seconds",
+    )
+    detection.add_argument(
+        "--ip",
+        action="append",
+        metavar="IPv4",
+        help="Only analyze this IPv4 address; repeat to select multiple addresses",
     )
 
     enrichment = parser.add_argument_group("VIRUSTOTAL AND DISPLAY")
@@ -204,7 +211,22 @@ def validate_args(
             2,
             "[ERROR] --threshold must be positive\n",
         )
-
+    if args.ip is not None:
+        selected_ips = set()
+        try:
+            for value in args.ip:
+                address = ipaddress.IPv4Address(value)
+                if str(address) != value:
+                    raise ValueError(
+                        f"{value!r} is not a canonical IPv4 address"
+                    )
+                selected_ips.add(str(address))
+        except ValueError as exc:
+            parser.exit(
+                2,
+                f"[ERROR] --ip requires valid IPv4 addresses: {exc}\n",
+            )
+        args.ip = selected_ips
     if args.output:
         try:
             same_file = (
