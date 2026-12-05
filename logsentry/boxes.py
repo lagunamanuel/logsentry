@@ -47,11 +47,11 @@ def _format_users(users: dict) -> str:
 
 
 def render_box_field(
-    label: str,
-    value: str,
-    *,
-    width: int = 72,
-    use_unicode: bool = True,
+        label: str,
+        value: str,
+        *,
+        width: int = 72,
+        use_unicode: bool = True,
 ) -> list[str]:
     """
     Formats a field as wrapped rows inside a fixed-width box.
@@ -82,13 +82,105 @@ def render_box_field(
     ]
 
 
+def render_evidence_context(
+        summary: IPSummary,
+        *,
+        width: int = 72,
+        use_unicode: bool = True,
+) -> list[str]:
+    """
+    Formats local evidence as rows inside an existing context box.
+
+    Escapes untrusted text and wraps without truncation. Does not add
+    enclosing top/bottom borders, print output or perform external calls.
+
+    Args:
+        summary (IPSummary): Context containing optional evidence.
+        width (int): Total box width, including borders.
+        use_unicode (bool): Use Unicode rather than ASCII borders.
+
+    Returns:
+        list[str]: Evidence rows, or an empty list without evidence.
+
+    Raises:
+        ValueError: If width is less than 40 characters.
+    """
+    if width < 40:
+        raise ValueError("Box width must be at least 40 characters")
+
+    evidence = summary.evidence
+    if evidence is None:
+        return []
+
+    inner_width = width - 4
+    vertical = "│" if use_unicode else "|"
+    rows = []
+
+    def add_line(text: str = "") -> None:
+        rows.append(f"{vertical} {text.ljust(inner_width)} {vertical}")
+
+    def add_field(label: str, value: str) -> None:
+        rows.extend(
+            render_box_field(
+                label,
+                value,
+                width=width,
+                use_unicode=use_unicode,
+            )
+        )
+
+    add_line("[EVIDENCE] LOCAL EVIDENCE")
+    add_field(
+        "Scope",
+        "Selected window" if summary.window is not None else "Whole file",
+    )
+    add_field("Log file", _safe_text(evidence.log_path))
+
+    shown = len(evidence.attempts)
+    total = evidence.total_attempts
+    attempt_label = "attempt" if total == 1 else "attempts"
+    add_field("Showing", f"{shown} of {total} {attempt_label}")
+
+    if shown < total:
+        add_field(
+            "More",
+            "Use --evidence-all to show all attempts in this scope",
+        )
+
+    for index, attempt in enumerate(evidence.attempts, start=1):
+        add_line()
+        event = attempt.event
+        timestamp = (
+            event.timestamp.isoformat(sep=" ")
+            if event.timestamp is not None
+            else "N/A"
+        )
+        add_field(
+            f"Attempt {index}",
+            f"{_safe_text(event.username)} - {timestamp}",
+        )
+        add_field(
+            "Counted as",
+            "1 attempt (correlated entries)"
+            if len(attempt.sources) > 1
+            else "1 attempt",
+        )
+        for source in attempt.sources:
+            add_field(
+                f"Line {source.line_number}",
+                _safe_text(source.text),
+            )
+
+    return rows
+
+
 def render_ip_context(
-    summary: IPSummary,
-    *,
-    width: int = 72,
-    use_unicode: bool = True,
-    use_color: bool = False,
-    vt_status: Optional[str] = None,
+        summary: IPSummary,
+        *,
+        width: int = 72,
+        use_unicode: bool = True,
+        use_color: bool = False,
+        vt_status: Optional[str] = None,
 ) -> str:
     """
     Renders local authentication context inside a fixed-width box.
@@ -98,7 +190,8 @@ def render_ip_context(
     without truncating them.
 
     Applies optional IP highlighting after calculating the box layout.
-    Optionally includes a supplied VirusTotal status.
+    Includes local evidence when present, before the optional
+    supplied VirusTotal status.
     Does not print output or make API calls.
 
     Args:
@@ -140,11 +233,11 @@ def render_ip_context(
 
     def add_wrapped(text: str, *, subsequent_indent: str = "") -> None:
         for part in textwrap.wrap(
-            text,
-            width=inner_width,
-            subsequent_indent=subsequent_indent,
-            break_long_words=True,
-            break_on_hyphens=False,
+                text,
+                width=inner_width,
+                subsequent_indent=subsequent_indent,
+                break_long_words=True,
+                break_on_hyphens=False,
         ):
             add_line(part)
 
@@ -180,6 +273,15 @@ def render_ip_context(
         add_field("Window start", format_date(window.start))
         add_field("Window end", format_date(window.end))
 
+    if summary.evidence is not None:
+        add_line()
+        lines.extend(
+            render_evidence_context(
+                summary,
+                width=width,
+                use_unicode=use_unicode,
+            )
+        )
     if vt_status is not None:
         add_line()
         add_field("VirusTotal", _safe_text(vt_status))
@@ -195,12 +297,14 @@ def render_ip_context(
         colorize(ip_label, "yellow", enabled=use_color),
         1,
     )
+
+
 def render_lookup_context(
-    summary: IPSummary,
-    *,
-    width: int = 72,
-    use_unicode: bool = True,
-    use_color: bool = False,
+        summary: IPSummary,
+        *,
+        width: int = 72,
+        use_unicode: bool = True,
+        use_color: bool = False,
 ) -> str:
     """
     Renders an IP-only box for a separate enrichment phase.
@@ -246,10 +350,10 @@ def render_lookup_context(
     if not title_fits:
         lines.append(spacer)
         for part in textwrap.wrap(
-            ip_label,
-            width=inner_width,
-            break_long_words=True,
-            break_on_hyphens=False,
+                ip_label,
+                width=inner_width,
+                break_long_words=True,
+                break_on_hyphens=False,
         ):
             lines.append(
                 f"{vertical} {part.ljust(inner_width)} {vertical}"
