@@ -1,4 +1,5 @@
 import io
+import re
 from datetime import datetime
 
 import pytest
@@ -237,3 +238,107 @@ def test_sequential_lookup_displays_evidence_before_query_progress(monkeypatch):
     assert output.count("[EVIDENCE] LOCAL EVIDENCE") == 1
     assert output.index("Line 20") < output.index("Querying...")
     assert output.index("Querying...") < output.index("1 engine flagged")
+
+
+@pytest.mark.parametrize("width", [40, 60, 72])
+@pytest.mark.parametrize("use_unicode", [False, True])
+def test_evidence_colors_only_structure_without_changing_visible_layout(
+    width, use_unicode,
+):
+    """Color is applied after wrapping, never counted as visible box width."""
+    summary = _summary()
+    plain = boxes.render_ip_context(
+        summary, width=width, use_unicode=use_unicode,
+    )
+
+    colored = boxes.render_ip_context(
+        summary, width=width, use_unicode=use_unicode, use_color=True,
+    )
+
+    assert "\x1b[36m[EVIDENCE] LOCAL EVIDENCE\x1b[0m" in colored
+    assert "\x1b[36mAttempt 1\x1b[0m" in colored
+    assert "\x1b[36mAttempt 2\x1b[0m" in colored
+    assert colored.count("\x1b[36m") == 3
+    visible = re.sub(r"\x1b\[[0-9;]*m", "", colored)
+    assert visible == plain
+    assert all(len(line) == width for line in visible.splitlines())
+
+
+def test_log_content_cannot_impersonate_highlighted_attempt_labels():
+    """Words matching UI headings in log data must remain plain and escaped."""
+    attempt = AttemptEvidence(
+        event=LogEvent("8.8.8.8", "failed", "Attempt 1", None),
+        sources=(SourceLine(
+            7, "[EVIDENCE] LOCAL EVIDENCE Attempt 1 \x1b[31mFAKE",
+        ),),
+    )
+    summary = _summary(
+        total=1,
+        attempts=(attempt,),
+        log_path="Attempt 1 [EVIDENCE] LOCAL EVIDENCE.log",
+    )
+
+    output = boxes.render_ip_context(
+        summary, width=120, use_unicode=False, use_color=True,
+    )
+
+    assert output.count("\x1b[36m") == 2
+    heading = "\x1b[36m[EVIDENCE] LOCAL EVIDENCE\x1b[0m"
+    label = "\x1b[36mAttempt 1\x1b[0m"
+    assert heading in output
+    assert label in output
+    file_row = next(line for line in output.splitlines() if "| Log file" in line)
+    source_row = next(line for line in output.splitlines() if "| Line 7" in line)
+    attempt_row = next(line for line in output.splitlines() if label in line)
+    assert "\x1b" not in file_row
+    assert "\x1b" not in source_row
+    assert "\\u001b[31mFAKE" in source_row
+    assert "\x1b[31m" not in output
+    assert attempt_row.count("\x1b[36m") == 1
+    assert "Attempt 1 - N/A" in attempt_row
+
+
+@pytest.mark.parametrize(
+    "interactive, no_color, term, expected_color",
+    [
+        (True, False, "xterm", True),
+        (True, True, "xterm", False),
+        (False, False, "xterm", False),
+        (True, False, "dumb", False),
+    ],
+)
+def test_evidence_highlighting_respects_terminal_color_policy(
+    monkeypatch, interactive, no_color, term, expected_color,
+):
+    """The presenter, not the formatter, decides when terminal color is allowed."""
+    class OutputStream(io.StringIO):
+        def isatty(self):
+            return interactive
+
+    monkeypatch.setenv("TERM", term)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", "1")
+    stream = OutputStream()
+
+    ConsoleDisplay(stream=stream).show_ip(_summary())
+
+    output = stream.getvalue()
+    assert ("\x1b[36m[EVIDENCE] LOCAL EVIDENCE\x1b[0m" in output) == expected_color
+    assert ("\x1b[36mAttempt 1\x1b[0m" in output) == expected_color
+    if not expected_color:
+        assert "\x1b" not in output
+
+
+def test_standalone_evidence_formatter_accepts_explicit_color_opt_in():
+    """The full-box renderer must be able to request evidence highlighting."""
+    plain = boxes.render_evidence_context(
+        _summary(), use_unicode=False,
+    )
+
+    colored = boxes.render_evidence_context(
+        _summary(), use_unicode=False, use_color=True,
+    )
+
+    assert "\x1b[36m[EVIDENCE] LOCAL EVIDENCE\x1b[0m" in colored[0]
+    assert [re.sub(r"\x1b\[[0-9;]*m", "", row) for row in colored] == plain

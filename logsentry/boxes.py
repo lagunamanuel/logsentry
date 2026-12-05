@@ -87,6 +87,7 @@ def render_evidence_context(
         *,
         width: int = 72,
         use_unicode: bool = True,
+        use_color: bool = False,
 ) -> list[str]:
     """
     Formats local evidence as rows inside an existing context box.
@@ -98,6 +99,7 @@ def render_evidence_context(
         summary (IPSummary): Context containing optional evidence.
         width (int): Total box width, including borders.
         use_unicode (bool): Use Unicode rather than ASCII borders.
+        use_color (bool): Highlight the heading and attempt labels in cyan.
 
     Returns:
         list[str]: Evidence rows, or an empty list without evidence.
@@ -116,20 +118,30 @@ def render_evidence_context(
     vertical = "│" if use_unicode else "|"
     rows = []
 
-    def add_line(text: str = "") -> None:
-        rows.append(f"{vertical} {text.ljust(inner_width)} {vertical}")
-
-    def add_field(label: str, value: str) -> None:
-        rows.extend(
-            render_box_field(
-                label,
-                value,
-                width=width,
-                use_unicode=use_unicode,
+    def add_line(text: str = "", *, highlight: bool = False) -> None:
+        row = f"{vertical} {text.ljust(inner_width)} {vertical}"
+        if highlight and use_color:
+            row = row.replace(
+                text, colorize(text, "cyan", enabled=True), 1,
             )
-        )
+        rows.append(row)
 
-    add_line("[EVIDENCE] LOCAL EVIDENCE")
+    def add_field(
+        label: str, value: str, *, highlight: bool = False,
+    ) -> None:
+        field_rows = render_box_field(
+            label,
+            value,
+            width=width,
+            use_unicode=use_unicode,
+        )
+        if highlight and use_color and field_rows:
+            field_rows[0] = field_rows[0].replace(
+                label, colorize(label, "cyan", enabled=True), 1,
+            )
+        rows.extend(field_rows)
+
+    add_line("[EVIDENCE] LOCAL EVIDENCE", highlight=True)
     add_field(
         "Scope",
         "Selected window" if summary.window is not None else "Whole file",
@@ -158,6 +170,7 @@ def render_evidence_context(
         add_field(
             f"Attempt {index}",
             f"{_safe_text(event.username)} - {timestamp}",
+            highlight=True,
         )
         add_field(
             "Counted as",
@@ -198,7 +211,8 @@ def render_ip_context(
         summary (IPSummary): Local authentication summary for one IP.
         width (int): Total box width, including borders.
         use_unicode (bool): Use Unicode borders instead of ASCII.
-        use_color (bool): Highlight the IP using ANSI yellow.
+        use_color (bool): Highlight the IP in yellow and evidence headings
+            and attempt labels in cyan.
         vt_status (Optional[str]): Status to display, or None to omit it.
 
     Returns:
@@ -280,6 +294,7 @@ def render_ip_context(
                 summary,
                 width=width,
                 use_unicode=use_unicode,
+                use_color=use_color,
             )
         )
     if vt_status is not None:

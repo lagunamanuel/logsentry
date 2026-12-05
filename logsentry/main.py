@@ -23,6 +23,13 @@ def main() -> None:
     vt_enabled = args.vt_mode is not None
     premium = args.vt_mode == "premium"
     local_first = args.local_first and vt_enabled
+    evidence_limit = (
+        None
+        if args.evidence_all
+        else 5
+        if args.evidence
+        else 0
+    )
     display.start_analysis(
         args.log,
         args.threshold,
@@ -40,6 +47,7 @@ def main() -> None:
             window_seconds=args.window,
             diagnostics=diagnostics,
             ip_filter=args.ip,
+            evidence_limit=evidence_limit,
         )
     except (OSError, UnicodeDecodeError) as exc:
         parser.exit(
