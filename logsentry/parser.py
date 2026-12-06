@@ -38,6 +38,35 @@ class LogEvent:
     username: str
     timestamp: Optional[datetime]
 
+@dataclass(frozen=True)
+class SourceLine:
+    """Original log text and its one-based physical line number."""
+    line_number: int
+    text: str
+
+
+@dataclass(frozen=True)
+class AttemptEvidence:
+    """One counted attempt and the original lines that support it."""
+    event: LogEvent
+    sources: tuple[SourceLine, ...]
+
+
+@dataclass(frozen=True)
+class EvidenceSummary:
+    """Evidence from the whole file or the selected activity window."""
+    log_path: str
+    total_attempts: int
+    attempts: tuple[AttemptEvidence, ...]
+
+
+@dataclass(frozen=True)
+class _FailedEntry:
+    """Counted-event candidate with optional source references."""
+    line_number: int
+    event: LogEvent
+    replaced_line_number: Optional[int] = None
+    sources: tuple[SourceLine, ...] = ()
 
 @dataclass(frozen=True)
 class WindowSummary:
@@ -58,6 +87,7 @@ class IPSummary:
     last_seen: Optional[datetime]
     timestamps_mixed: bool = False
     window: Optional[WindowSummary] = None
+    evidence: Optional[EvidenceSummary] = None
 
 @dataclass
 class AnalysisDiagnostics:
@@ -269,23 +299,28 @@ def _iter_failed_entries(
     *,
     window_mode,
     diagnostics: Optional[AnalysisDiagnostics] = None,
+    capture_sources: bool = False,
 ):
     """
-    Yields failed events and records timestamp assumptions when requested.
+    Yields failed-event candidates with optional source references.
 
     Args:
         lines: Iterable of log lines.
         window_mode (bool): Whether time-window detection is enabled.
         diagnostics (Optional[AnalysisDiagnostics]): Analysis metadata
             updated without printing messages.
+        capture_sources (bool): Retain source text when explicitly enabled.
+            Defaults to False.
 
     Yields:
-        tuple: Line number, failed event and replaced line number or None.
+        _FailedEntry: Event with one-based physical line numbers,
+            an optional replacement identifier and source references.
+            Correlated entries preserve both original source lines.
     """
     pending = {}
     year = datetime.now().year
 
-    for line_number, line in enumerate(lines):
+    for line_number, line in enumerate(lines, start=1):
         stamp = ISO_TIMESTAMP.match(line) or SYSLOG_TIMESTAMP.match(line)
         process = _SSH_PROCESS.match(line, stamp.end()) if stamp else None
         key = process.groups() if process else None
@@ -300,6 +335,11 @@ def _iter_failed_entries(
             continue
 
         replaced = None
+        sources = (
+            (SourceLine(line_number, line.rstrip("\r\n")),)
+            if capture_sources and event.kind == "failed"
+            else ()
+        )
         match = EVENT_PATTERN.match(message) if process else None
 
         if key is not None and match is not None:
@@ -325,14 +365,14 @@ def _iter_failed_entries(
                     and message.startswith("Invalid user ")
                     and event.timestamp is not None
             ):
-                pending[key] = (line_number, event, port)
+                pending[key] = (line_number, event, port, sources)
             elif (
                     valid_port
                     and previous is not None
                     and message.startswith("Failed password for invalid user ")
                     and event.timestamp is not None
             ):
-                prior_line, prior_event, prior_port = previous
+                prior_line, prior_event, prior_port, prior_sources = previous
                 prior_time = prior_event.timestamp
                 current_time = event.timestamp
 
@@ -346,7 +386,7 @@ def _iter_failed_entries(
                         <= timedelta(seconds=_INVALID_USER_MATCH_SECONDS)
                 ):
                     replaced = prior_line
-
+                    sources = prior_sources + sources
         if event.kind == "failed" and (window_mode or is_failed_login(line)):
             if (
                 diagnostics is not None
@@ -354,7 +394,12 @@ def _iter_failed_entries(
                 and SYSLOG_TIMESTAMP.match(line) is not None
             ):
                 diagnostics.assumed_year = year
-            yield line_number, event, replaced
+            yield _FailedEntry(
+                line_number=line_number,
+                event=event,
+                replaced_line_number=replaced,
+                sources=sources,
+            )
 
 
 def _most_active_window(
@@ -403,6 +448,8 @@ def analyze_log(
         *,
         window_seconds: Optional[int] = None,
         diagnostics: Optional[AnalysisDiagnostics] = None,
+        ip_filter: Optional[set[str]] = None,
+        evidence_limit: Optional[int] = 0,
 ) -> list[IPSummary]:
     """
     Return global context for IPs meeting the detection threshold.
@@ -418,6 +465,12 @@ def analyze_log(
         window_seconds (Optional[int]): Detection-window duration.
         diagnostics (Optional[AnalysisDiagnostics]): Optional metadata
             destination, reset for each analysis.
+        ip_filter (Optional[set[str]]): Addresses to include. None includes
+            all addresses; an empty set selects none. Threshold and window
+            conditions still apply.
+        evidence_limit (Optional[int]): Maximum evidence attempts per IP.
+            Zero disables capture, a positive value limits the sample,
+            and None includes all attempts in the selected scope.
 
     Returns:
         list[IPSummary]: Context for IPs meeting the detection threshold.
@@ -434,20 +487,43 @@ def analyze_log(
     if window_seconds is not None and window_seconds <= 0:
         raise ValueError("window_seconds must be positive")
 
+    if evidence_limit is not None and evidence_limit < 0:
+        raise ValueError("evidence_limit must be non-negative or None")
+
+    capture_sources = evidence_limit != 0
+
     if diagnostics is not None:
         diagnostics.assumed_year = None
 
     events_by_ip = defaultdict(dict)
+    sources_by_ip = defaultdict(dict) if capture_sources else None
     with open(log_path, "r", encoding="utf-8") as file:
-        for line_number, event, replaced in _iter_failed_entries(
+        for entry in _iter_failed_entries(
                 file,
                 window_mode=window_seconds is not None,
                 diagnostics=diagnostics,
+                capture_sources=capture_sources,
         ):
+            line_number = entry.line_number
+            event = entry.event
+            replaced = entry.replaced_line_number
+            if ip_filter is not None and event.ip not in ip_filter:
+                continue
             events = events_by_ip[event.ip]
+            sources = (
+                sources_by_ip[event.ip]
+                if sources_by_ip is not None
+                else None
+            )
+
             if replaced is not None:
                 del events[replaced]
+                if sources is not None:
+                    del sources[replaced]
+
             events[line_number] = event
+            if sources is not None:
+                sources[line_number] = entry.sources
 
     summaries = []
     for ip, entries in events_by_ip.items():
@@ -483,6 +559,36 @@ def analyze_log(
             first_seen = min(timestamps)
             last_seen = max(timestamps)
 
+        evidence = None
+        if capture_sources:
+            attempts = []
+            scope_total = 0
+
+            for line_number, event in entries.items():
+                if window is not None and (
+                    event.timestamp is None
+                    or not window.start <= event.timestamp <= window.end
+                ):
+                    continue
+
+                scope_total += 1
+                if (
+                    evidence_limit is None
+                    or len(attempts) < evidence_limit
+                ):
+                    attempts.append(
+                        AttemptEvidence(
+                            event=event,
+                            sources=sources_by_ip[ip][line_number],
+                        )
+                    )
+
+            evidence = EvidenceSummary(
+                log_path=str(log_path),
+                total_attempts=scope_total,
+                attempts=tuple(attempts),
+            )
+
         summaries.append(
             IPSummary(
                 ip=ip,
@@ -492,6 +598,7 @@ def analyze_log(
                 last_seen=last_seen,
                 timestamps_mixed=mixed,
                 window=window,
+                evidence=evidence,
             )
         )
 

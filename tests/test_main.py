@@ -55,6 +55,8 @@ def test_main_passes_detection_parameters(
         threshold,
         window_seconds=window_seconds,
         diagnostics=AnalysisDiagnostics(),
+        ip_filter=None,
+        evidence_limit=0,
     )
     check_vt.assert_not_called()
     captured = capsys.readouterr()
