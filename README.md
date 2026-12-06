@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>SSH authentication log triage, with context before conclusions.</strong><br>
-  Failed attempts, targeted users and activity windows — with optional VirusTotal enrichment.
+  Failed attempts, targeted users and traceable evidence — with optional VirusTotal enrichment.
 </p>
 
 <p align="center">
@@ -15,19 +15,20 @@
   <a href="#installation">Installation</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#display-modes">Display modes</a> ·
+  <a href="#inspect-the-counted-attempts">Evidence</a> ·
   <a href="#results-and-export">Results</a> ·
   <a href="#scope-and-limitations">Limitations</a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="LogSentry 1.4 analyzing an SSH log: failed attempts, targeted users, dates and a VirusTotal result"></a>
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="LogSentry analyzing an SSH log: failed attempts, targeted users, dates and a VirusTotal result"></a>
 </p>
 
 LogSentry groups failed SSH authentication attempts by source IPv4, selects IPs meeting a threshold, and shows their local context. Use it entirely offline, or enrich selected public IPs with VirusTotal. It does not confirm attacks or compromise.
 
 | Analyze locally | Add reputation context | Keep the results |
 | --- | --- | --- |
-| Counts, usernames, dates and optional time windows | Sequential or local-first lookups; non-public IPs stay local | CSV export, including completed results on cancellation |
+| Counts, usernames, time windows and optional source-line evidence | Sequential or local-first lookups; non-public IPs stay local | CSV summaries, including completed results on cancellation |
 
 ## Installation
 
@@ -51,13 +52,11 @@ These shell examples use a Linux/macOS-style environment.
 ```bash
 git clone https://github.com/lagunamanuel/logsentry.git
 cd logsentry
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+pipx install .
 logsentry --help
 ```
 
-Alternatively, run `pipx install .` from the checkout to install the command in an isolated environment without activating a virtual environment.
+For an editable development environment and tests, see [Development](#development).
 
 </details>
 
@@ -67,6 +66,12 @@ Alternatively, run `pipx install .` from the checkout to install the command in 
 
 ```bash
 logsentry -l auth.log
+```
+
+**Inspect the source lines behind selected results:**
+
+```bash
+logsentry -l auth.log --ip 8.8.8.8 -e
 ```
 
 **Optional VirusTotal enrichment:**
@@ -86,8 +91,6 @@ The default threshold is **5 counted failed attempts per IP across the whole fil
 | **Sequential enrichment** | `logsentry -l auth.log --vt` | One context box with its VT lookup, then the next IP |
 | **Local-first enrichment** | `logsentry -l auth.log --vt --local-first` | All local context first, then compact IP + VT boxes |
 | **Premium enrichment** | `logsentry -l auth.log --vt-premium` | VT lookups without delays; combine with `--local-first` if desired |
-
-Screenshots illustrate the v1.4.0 layout. Use the commands in this README for the current CLI.
 
 ### Local first: inspect context before enrichment
 
@@ -142,6 +145,56 @@ qualifying IPs appear in the output and CSV or receive optional
 VirusTotal enrichment; non-public IPs still remain local. Hostnames,
 CIDR ranges and IPv6 are not accepted.
 
+### Inspect the counted attempts
+
+```bash
+# Show up to 5 counted attempts per qualifying IP.
+logsentry -l auth.log -e
+
+# Inspect a sample from the selected activity window for one IP.
+logsentry -l auth.log --ip 8.8.8.8 -t 5 -w 60 -e
+
+# Show every counted attempt in that scope.
+logsentry -l auth.log --ip 8.8.8.8 -t 5 -w 60 --evidence-all
+```
+
+<p align="center">
+  <a href="docs/screenshots/evidence.png"><img src="docs/screenshots/evidence.png" width="448" alt="Local evidence for one IP: 286 global attempts, 32 in the selected window, and five sampled attempts with original log lines; evidence heading and attempt labels highlighted in cyan"></a>
+</p>
+
+The example shows five of the 32 attempts in the selected window,
+alongside the whole-file total of 286. Click the image to enlarge.
+
+`-e` / `--evidence` adds **local evidence inside each IP's context box**:
+the log path, scope, number of attempts shown, and original source text
+with **one-based physical line numbers**. In color-enabled terminals, the
+section heading and attempt labels are cyan; log text remains unhighlighted.
+Text is escaped for safe terminal display and wrapped rather than truncated.
+
+- **Whole-file analysis:** the first five counted attempts in file order.
+- **Window analysis:** the first five counted attempts in the selected,
+  most active inclusive window, also in file order. “Showing X of Y”
+  refers to that window; global counts remain visible above it.
+- **Correlated entries:** an `Invalid user` / `Failed password` pair is
+  one counted attempt with both source lines. The earlier supporting line
+  may precede the selected window.
+- **All attempts:** `--evidence-all` enables evidence on its own and
+  takes precedence if combined with `-e` / `--evidence`.
+
+Evidence respects `--ip`, threshold and window conditions; it does not
+make additional IPs qualify or enable network requests. It works with
+either VT mode. With `--local-first`, evidence appears only in the first
+phase, not again in compact lookup boxes.
+
+**Memory and output:** without either evidence option, original source
+text is not collected for display. Enabling evidence retains source text
+during analysis; the five-attempt sample limits what is shown, **not peak
+memory usage**. `--evidence-all` can also produce very large output.
+
+Evidence explains the count, **not whether an intrusion occurred**.
+It is terminal output only: `-o` still exports the same CSV summary,
+without original log lines.
+
 <details>
 <summary>All command-line options</summary>
 
@@ -154,6 +207,8 @@ CIDR ranges and IPv6 are not accepted.
 | `--vt` | Enable VirusTotal lookups with delays; requires `VT_API_KEY` |
 | `--vt-premium` | Enable VirusTotal lookups without delays; requires `VT_API_KEY` and appropriate API quota |
 | `--local-first` | Show all local context before enrichment; has no effect without a VT mode |
+| `-e`, `--evidence` | Show up to 5 counted attempts per qualifying IP, with source lines |
+| `--evidence-all` | Show all counted attempts in scope; enables evidence and overrides `-e`; potentially large output |
 | `-o`, `--output FILE` | CSV destination, including a filename; must not refer to the input log, even through links |
 | `-h`, `--help` | Show grouped help and examples |
 
@@ -219,6 +274,7 @@ No CSV is created or updated when there are no completed results. Export writes 
 
 - **SSH authentication, IPv4, UTF-8 files.** Supports failed-password and invalid-user messages; not a general log parser. IPv6, stdin and compressed input are not supported.
 - **Signals, not verdicts.** Thresholds identify activity for review. Successful logins do not count toward detections; neither a threshold nor VT reputation establishes malicious intent.
+- **Evidence is opt-in and terminal-only.** Original lines may contain sensitive data; review before sharing output or screenshots. Evidence collection uses additional memory, even with the five-attempt display limit.
 - **Yearless syslog dates.** The current year is assumed and a warning is shown when valid failed-event timestamps use it. No year rollover or timezone is inferred.
 - **Terminal width.** At least **72 columns** is recommended. Narrower terminals may wrap box borders. `NO_COLOR=1` disables colors; redirected output is static ASCII without branding or ANSI updates.
 
@@ -237,9 +293,13 @@ Screenshots use the public [Loghub OpenSSH sample](https://github.com/logpai/log
 
 ## Development
 
-From an installed source checkout:
+From a source checkout, use a separate virtual environment for editable
+development and tests. The released CLI installation above uses `pipx`.
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
 python -m pip install pytest
 python -m pytest -q
 ```
@@ -255,7 +315,7 @@ Distribution artifacts are retained for seven days. Release publication is manua
 
 </details>
 
-**Future direction:** traceable evidence, structured output and more practical inputs. MITRE ATT&CK mappings would describe justified rule associations, not confirm attacks. ML and a GUI remain optional research directions, not current features or release commitments.
+**Future direction:** structured output and more practical inputs. MITRE ATT&CK mappings would describe justified rule associations, not confirm attacks. ML and a GUI remain optional research directions, not current features or release commitments.
 
 ## License
 
