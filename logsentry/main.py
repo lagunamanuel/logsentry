@@ -4,8 +4,7 @@ from logsentry.api import check_ip_virustotal, summarize_vt_data
 from logsentry.cli import build_parser, validate_args
 from logsentry.display import ConsoleDisplay, report_vt_result
 from logsentry.parser import AnalysisDiagnostics, analyze_log, is_public_ip
-from logsentry.reporter import context_fields
-
+from logsentry.reporter import result_rows
 
 def main() -> None:
     """
@@ -77,7 +76,6 @@ def main() -> None:
 
         for index, summary in enumerate(summaries):
             ip = summary.ip
-            context = context_fields(summary)
             query_vt = vt_enabled and is_public_ip(ip)
 
             if not vt_enabled:
@@ -99,8 +97,8 @@ def main() -> None:
                     result = summarize_vt_data(ip, vt_data)
                     lookup.complete(result["malicious_engines"])
 
-            result.update(context)
-            results.append(result)
+            if args.output:
+                results.extend(result_rows(summary, result))
 
             if summary.timestamps_mixed and not local_first:
                 display.warn_mixed_timestamps(ip)

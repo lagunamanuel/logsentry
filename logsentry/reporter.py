@@ -16,6 +16,18 @@ CSV_FIELDS = [
     "window_attempts",
     "window_users",
 ]
+EVIDENCE_FIELDS = [
+    "evidence_log",
+    "evidence_scope",
+    "evidence_total_attempts",
+    "evidence_shown_attempts",
+    "attempt_number",
+    "attempt_username",
+    "attempt_timestamp",
+    "source_line_numbers",
+    "source_text",
+]
+
 
 
 def context_fields(summary: IPSummary) -> dict:
@@ -38,11 +50,64 @@ def context_fields(summary: IPSummary) -> dict:
             if window else ""
         ),
     }
+def result_rows(summary: IPSummary, result: dict) -> list[dict]:
+    """
+    Builds export rows for one completed IP without modifying its result.
+
+    Without evidence, returns the existing summary row. With evidence,
+    returns one row per selected attempt, repeating the IP context.
+    Correlated source lines remain together in a multiline CSV cell.
+    """
+    base = {**result, **context_fields(summary)}
+    evidence = summary.evidence
+
+    if evidence is None:
+        return [base]
+
+    common = {
+        **base,
+        "evidence_log": evidence.log_path,
+        "evidence_scope": (
+            "selected_window"
+            if summary.window is not None
+            else "whole_file"
+        ),
+        "evidence_total_attempts": evidence.total_attempts,
+        "evidence_shown_attempts": len(evidence.attempts),
+    }
+
+    rows = []
+    for index, attempt in enumerate(evidence.attempts, start=1):
+        event = attempt.event
+        rows.append({
+            **common,
+            "attempt_number": index,
+            "attempt_username": event.username,
+            "attempt_timestamp": (
+                event.timestamp.isoformat()
+                if event.timestamp is not None
+                else ""
+            ),
+            "source_line_numbers": ";".join(
+                str(source.line_number)
+                for source in attempt.sources
+            ),
+            "source_text": "\n".join(
+                source.text for source in attempt.sources
+            ),
+        })
+
+    return rows
+
 
 
 def export_to_csv(data: list, filename: str) -> None:
-    """Export results and local context with a fixed column order."""
+    """Export summaries, adding detail columns when evidence is present."""
+    fields = CSV_FIELDS
+    if any("attempt_number" in row for row in data):
+        fields = CSV_FIELDS + EVIDENCE_FIELDS
+
     with open(filename, mode="w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=CSV_FIELDS)
+        writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(data)

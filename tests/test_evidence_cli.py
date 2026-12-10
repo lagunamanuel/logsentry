@@ -59,15 +59,24 @@ def _argv(log_file, output_file, *options):
     ]
 
 
-def _csv_rows(path):
+def _csv_rows(path, *, evidence=True):
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.DictReader(stream)
-        assert reader.fieldnames == [
+        expected_fields = [
             "ip", "malicious_engines", "total_attempts", "users",
             "first_seen", "last_seen", "window_start", "window_end",
             "window_attempts", "window_users",
         ]
-        return list(reader)
+        if evidence:
+            expected_fields += [
+                "evidence_log", "evidence_scope", "evidence_total_attempts",
+                "evidence_shown_attempts", "attempt_number", "attempt_username",
+                "attempt_timestamp", "source_line_numbers", "source_text",
+            ]
+        assert reader.fieldnames == expected_fields
+        rows = list(reader)
+        assert all(None not in row and None not in row.values() for row in rows)
+        return rows
 
 
 def _first_ip_context(output, ip):
@@ -85,7 +94,7 @@ def _first_ip_context(output, ip):
         (["--evidence-all", "--evidence"], 8),
     ],
 )
-def test_evidence_flags_select_sample_or_all_without_changing_csv(
+def test_evidence_flags_export_the_same_sample_or_all_as_the_display(
     scan_files, monkeypatch, capsys, options, shown,
 ):
     """All wins regardless of argument order; sample slots count attempts."""
@@ -107,12 +116,30 @@ def test_evidence_flags_select_sample_or_all_without_changing_csv(
     assert "1 attempt (correlated entries)" in context
     assert ("Line 12 " in context) == (shown == 8)
     assert output.count("[EVIDENCE] LOCAL EVIDENCE") == 3
-    assert [(r["ip"], r["total_attempts"], r["malicious_engines"])
-            for r in _csv_rows(output_file)] == [
-        ("8.8.8.8", "8", "N/A"),
-        ("1.1.1.1", "2", "N/A"),
-        ("10.0.0.1", "2", "N/A"),
+    rows = _csv_rows(output_file)
+    assert [(r["ip"], r["total_attempts"], r["malicious_engines"]) for r in rows] == (
+        [("8.8.8.8", "8", "N/A")] * shown
+        + [("1.1.1.1", "2", "N/A")] * 2
+        + [("10.0.0.1", "2", "N/A")] * 2
+    )
+    assert [r["attempt_number"] for r in rows[:shown]] == [
+        str(number) for number in range(1, shown + 1)
     ]
+    assert rows[0]["source_line_numbers"] == "2;4"
+    assert rows[0]["source_text"] == (
+        "2026-07-20T08:00:00 srv sshd[10]: "
+        "Invalid user admin from 8.8.8.8 port 45010\n"
+        "2026-07-20T08:00:02 srv sshd[10]: "
+        "Failed password for invalid user admin from 8.8.8.8 port 45010 ssh2"
+    )
+    assert rows[shown - 1]["source_line_numbers"] == ("8" if shown == 5 else "12")
+    assert rows[shown - 1]["attempt_timestamp"] == (
+        "2026-07-20T08:00:06" if shown == 5 else ""
+    )
+    assert all(r["evidence_total_attempts"] == "8" for r in rows[:shown])
+    assert all(r["evidence_shown_attempts"] == str(shown) for r in rows[:shown])
+    assert all(r["evidence_log"] == str(log_file) for r in rows)
+    assert all(r["evidence_scope"] == "whole_file" for r in rows)
     assert "\x1b" not in output
     assert "\r" not in output
     assert output.isascii()
@@ -126,6 +153,11 @@ def test_evidence_request_does_not_leak_into_a_subsequent_default_scan(
     """Both the parser defaults and normal output must stay evidence-free."""
     log_file, output_file = scan_files
     with patch("logsentry.main.check_ip_virustotal") as query:
+        monkeypatch.setattr("sys.argv", _argv(log_file, output_file))
+        main()
+        capsys.readouterr()
+        normal_csv = output_file.read_bytes()
+
         monkeypatch.setattr("sys.argv", _argv(log_file, output_file, "-e"))
         main()
         detailed = capsys.readouterr().out
@@ -138,7 +170,9 @@ def test_evidence_request_does_not_leak_into_a_subsequent_default_scan(
     assert "[EVIDENCE] LOCAL EVIDENCE" in detailed
     assert "[EVIDENCE]" not in normal
     assert "Line 2 " not in normal
-    assert output_file.read_bytes() == detailed_csv
+    assert output_file.read_bytes() == normal_csv
+    assert output_file.read_bytes() != detailed_csv
+    assert len(_csv_rows(output_file, evidence=False)) == 3
     query.assert_not_called()
 
 
@@ -176,9 +210,11 @@ def test_evidence_composes_with_all_lookup_and_display_modes(
     )
     assert sleep.call_args_list == [call(1)] * (30 if "--vt" in mode else 0)
     engines = "1" if enriched else "N/A"
-    assert [(r["ip"], r["malicious_engines"]) for r in _csv_rows(output_file)] == [
-        ("8.8.8.8", engines), ("1.1.1.1", engines), ("10.0.0.1", "N/A"),
-    ]
+    assert [(r["ip"], r["malicious_engines"]) for r in _csv_rows(output_file)] == (
+        [("8.8.8.8", engines)] * 5
+        + [("1.1.1.1", engines)] * 2
+        + [("10.0.0.1", "N/A")] * 2
+    )
     if enriched and "--local-first" in mode:
         assert output.index("Line 13 ") < output.index("[VT] VIRUSTOTAL LOOKUPS")
 
@@ -212,7 +248,11 @@ def test_cli_window_evidence_excludes_outside_and_undated_attempts(
     rows = _csv_rows(output_file)
     assert [(r["ip"], r["total_attempts"], r["window_attempts"]) for r in rows] == [
         ("8.8.8.8", "8", "6"),
-    ]
+    ] * shown
+    assert [r["source_line_numbers"] for r in rows] == ["2;4", "5", "6", "7", "8", "9"][:shown]
+    assert all(r["evidence_scope"] == "selected_window" for r in rows)
+    assert all(r["evidence_total_attempts"] == "6" for r in rows)
+    assert all(r["evidence_shown_attempts"] == str(shown) for r in rows)
     query.assert_not_called()
 
 
@@ -238,7 +278,8 @@ def test_cli_ip_filters_limit_evidence_and_external_queries(
     assert "Line 3 " in output
     assert "Line 13 " in output
     assert [(r["ip"], r["malicious_engines"]) for r in _csv_rows(output_file)] == [
-        ("1.1.1.1", "1"), ("10.0.0.1", "N/A"),
+        ("1.1.1.1", "1"), ("1.1.1.1", "1"),
+        ("10.0.0.1", "N/A"), ("10.0.0.1", "N/A"),
     ]
     query.assert_called_once_with("1.1.1.1", quiet=True)
 
@@ -280,6 +321,9 @@ def test_cancellation_with_evidence_exports_only_completed_ips(
     else:
         assert [(r["ip"], r["malicious_engines"]) for r in _csv_rows(output_file)] == [
             ("8.8.8.8", "N/A"),
+        ] * 8
+        assert [r["source_line_numbers"] for r in _csv_rows(output_file)] == [
+            "2;4", "5", "6", "7", "8", "9", "10", "12",
         ]
 
 
@@ -335,3 +379,91 @@ def test_help_explains_evidence_options_and_all_mode_cost(monkeypatch, capsys):
     assert "--evidence" in output
     assert "--evidence-all" in output
     assert "memory" in output.lower()
+
+
+@pytest.mark.parametrize("local_first", [False, True])
+def test_second_interrupt_during_detailed_partial_export_propagates(
+    scan_files, monkeypatch, capsys, local_first,
+):
+    """Saving evidence must not swallow a second cancellation."""
+    log_file, output_file = scan_files
+    options = ["-e", "--vt"]
+    if local_first:
+        options.append("--local-first")
+    monkeypatch.setattr("sys.argv", _argv(log_file, output_file, *options))
+
+    def interrupt_save(rows, filename):
+        assert filename == str(output_file)
+        assert len(rows) == 5
+        assert rows[0]["source_line_numbers"] == "2;4"
+        assert rows[-1]["source_line_numbers"] == "8"
+        raise KeyboardInterrupt
+
+    with (
+        patch("logsentry.main.check_ip_virustotal", return_value={}),
+        patch("logsentry.main.time.sleep", side_effect=KeyboardInterrupt),
+        patch("logsentry.reporter.export_to_csv", side_effect=interrupt_save),
+    ):
+        with pytest.raises(KeyboardInterrupt):
+            main()
+
+    captured = capsys.readouterr()
+    assert "[WARN] Interrupted by user." in captured.err
+    assert "Results exported" not in captured.out
+    assert not output_file.exists()
+
+
+def test_detailed_export_preserves_file_order_with_out_of_order_timestamps(
+    tmp_path, monkeypatch, capsys,
+):
+    """Export the selected attempts, not a separately time-sorted reconstruction."""
+    log_file = tmp_path / "out-of-order.log"
+    output_file = tmp_path / "evidence.csv"
+    log_file.write_text(
+        "2026-07-20T08:00:04 srv sshd[1]: Failed password for root from 8.8.8.8 port 45001 ssh2\n"
+        "2026-07-20T08:00:00 srv sshd[2]: Failed password for admin from 8.8.8.8 port 45002 ssh2\n"
+        "2026-07-20T08:00:02 srv sshd[3]: Failed password for guest from 8.8.8.8 port 45003 ssh2\n"
+        "2026-07-20T09:00:00 srv sshd[4]: Failed password for outside from 8.8.8.8 port 45004 ssh2\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "sys.argv", _argv(log_file, output_file, "--evidence-all", "-w", "4"),
+    )
+
+    main()
+
+    capsys.readouterr()
+    rows = _csv_rows(output_file)
+    assert [row["source_line_numbers"] for row in rows] == ["1", "2", "3"]
+    assert [row["attempt_username"] for row in rows] == ["root", "admin", "guest"]
+    assert [row["attempt_timestamp"] for row in rows] == [
+        "2026-07-20T08:00:04", "2026-07-20T08:00:00", "2026-07-20T08:00:02",
+    ]
+    assert all(row["total_attempts"] == "4" for row in rows)
+    assert all(row["window_attempts"] == "3" for row in rows)
+    assert all(row["evidence_total_attempts"] == "3" for row in rows)
+
+
+def test_detailed_export_reports_a_write_error_without_false_success(
+    scan_files, monkeypatch, capsys,
+):
+    """Detailed rows still use the established export error path and exit code."""
+    log_file, output_file = scan_files
+    monkeypatch.setattr("sys.argv", _argv(log_file, output_file, "-e"))
+
+    def fail_write(rows, filename):
+        assert filename == str(output_file)
+        assert len(rows) == 9
+        assert rows[0]["attempt_username"] == "admin"
+        raise OSError("test disk failure")
+
+    with patch("logsentry.reporter.export_to_csv", side_effect=fail_write):
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+    assert exc.value.code == 1
+    output = capsys.readouterr()
+    assert "Cannot write CSV file" in output.err
+    assert "test disk failure" in output.err
+    assert "Results exported" not in output.out
+    assert not output_file.exists()
