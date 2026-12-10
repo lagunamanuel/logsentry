@@ -28,7 +28,7 @@ LogSentry groups failed SSH authentication attempts by source IPv4, selects IPs 
 
 | Analyze locally | Add reputation context | Keep the results |
 | --- | --- | --- |
-| Counts, usernames, time windows and optional source-line evidence | Sequential or local-first lookups; non-public IPs stay local | CSV summaries, including completed results on cancellation |
+| Counts, usernames, time windows and optional source-line evidence | Sequential or local-first lookups; non-public IPs stay local | CSV summaries or requested evidence, including completed results on cancellation |
 
 ## Installation
 
@@ -192,8 +192,9 @@ during analysis; the five-attempt sample limits what is shown, **not peak
 memory usage**. `--evidence-all` can also produce very large output.
 
 Evidence explains the count, **not whether an intrusion occurred**.
-It is terminal output only: `-o` still exports the same CSV summary,
-without original log lines.
+Add `-o results.csv` to save the requested evidence as well as the IP context.
+The CSV contains the same selected attempts as the terminal: the sample
+with `-e`, or all attempts in scope with `--evidence-all`.
 
 <details>
 <summary>All command-line options</summary>
@@ -209,7 +210,7 @@ without original log lines.
 | `--local-first` | Show all local context before enrichment; has no effect without a VT mode |
 | `-e`, `--evidence` | Show up to 5 counted attempts per qualifying IP, with source lines |
 | `--evidence-all` | Show all counted attempts in scope; enables evidence and overrides `-e`; potentially large output |
-| `-o`, `--output FILE` | CSV destination, including a filename; must not refer to the input log, even through links |
+| `-o`, `--output FILE` | Export completed results, including requested evidence; destination must include a filename and must not refer to the input log, even through links |
 | `-h`, `--help` | Show grouped help and examples |
 
 `--vt` and `--vt-premium` are mutually exclusive. Neither option verifies your account's subscription or increases its quota.
@@ -221,8 +222,27 @@ Run `logsentry --help` for the current interactive help.
 ## Results and export
 
 ```bash
+# Export one summary row per completed IP.
 logsentry -l auth.log --vt --local-first -o results.csv
+
+# Export up to 5 evidence attempts per completed IP, with their context.
+logsentry -l auth.log -e -o evidence.csv
+
+# Export every attempt in the selected window for one IP.
+logsentry -l auth.log --ip 8.8.8.8 -t 5 -w 60 --evidence-all -o evidence-all.csv
 ```
+
+**`-o` saves the requested results without an additional evidence-export flag.**
+
+| Evidence options | CSV layout |
+| --- | --- |
+| Neither | Original 10 columns; one summary row per completed IP |
+| `-e` / `--evidence` | 19 columns; one row per sampled attempt, up to 5 per completed IP |
+| `--evidence-all` | 19 columns; one row per counted attempt in the selected scope for each completed IP |
+
+Filters and windows apply equally to terminal output and export.
+A correlated attempt remains **one CSV row**, even when supported by two
+source lines. With `--local-first`, evidence is not exported twice.
 
 | VirusTotal result | Interpretation |
 | --- | --- |
@@ -237,7 +257,9 @@ logsentry -l auth.log --vt --local-first -o results.csv
 <details>
 <summary>CSV fields and import notes</summary>
 
-One row is written per completed IP. Columns, in order:
+**Summary export — without evidence options**
+
+One row is written per completed IP. The original columns, in order:
 
 ```text
 ip,malicious_engines,total_attempts,users,first_seen,last_seen,window_start,window_end,window_attempts,window_users
@@ -250,7 +272,49 @@ ip,malicious_engines,total_attempts,users,first_seen,last_seen,window_start,wind
 | `first_seen`, `last_seen` | Earliest and latest dated counted attempts, in ISO 8601 |
 | `window_start`, `window_end`, `window_attempts`, `window_users` | Most active inclusive interval; ties choose the earliest. Empty without `--window` |
 
-`users` and `window_users` are JSON objects inside properly quoted CSV fields. Use a CSV parser rather than splitting on commas. When importing into a spreadsheet, treat the `ip` column as text.
+**Evidence export — with `-e` or `--evidence-all`**
+
+Each selected attempt gets one row. The same ten columns come first,
+followed by these nine columns, in order:
+
+```text
+evidence_log,evidence_scope,evidence_total_attempts,evidence_shown_attempts,attempt_number,attempt_username,attempt_timestamp,source_line_numbers,source_text
+```
+
+| Additional fields | Contents |
+| --- | --- |
+| `evidence_log` | Input log path as supplied |
+| `evidence_scope` | `whole_file` or `selected_window` |
+| `evidence_total_attempts` | Total counted attempts in that scope for the IP, not just the sample |
+| `evidence_shown_attempts` | Number of attempts selected for display and export for the IP |
+| `attempt_number` | One-based position in the selected attempts, restarting for each IP |
+| `attempt_username`, `attempt_timestamp` | Attempt username and ISO 8601 timestamp; timestamp empty when unavailable |
+| `source_line_numbers` | One-based physical line numbers, separated by `;` for correlated entries |
+| `source_text` | Original source texts in the same order, joined by a newline within one quoted CSV cell |
+
+**IP summaries and evidence counts repeat on each attempt row; do not sum
+these columns across rows.** For example, an IP with 286 global attempts
+and 32 in its selected window produces five rows with `-e`, not 32 or 286.
+Those rows repeat `total_attempts=286`, `window_attempts=32`,
+`evidence_total_attempts=32` and `evidence_shown_attempts=5`.
+With `--evidence-all`, the same window produces 32 attempt rows.
+
+The export uses the already-selected attempts in file order. A correlated
+attempt retains both source lines even if the earlier supporting line
+precedes the selected window.
+
+**Import notes**
+
+`users` and `window_users` are JSON objects inside properly quoted CSV
+fields. Evidence text is original, not terminal-escaped, wrapped or
+decorated with UI colors. Commas, quotes and multiline cells are quoted
+as needed; use a CSV parser rather than splitting on commas or counting
+physical file lines. When importing into a spreadsheet, treat IP addresses
+and untrusted log-derived fields as text, not formulas.
+
+**Compatibility:** without evidence options, the CSV schema and row
+layout are unchanged. Consumers using evidence options must handle the
+19-column, per-attempt layout.
 
 Undated attempts contribute to global totals, not dates or windows. Mixed timezone-aware and naive timestamps leave global first/last fields empty and produce a warning; window mode rejects that mixture for an IP.
 
@@ -274,7 +338,7 @@ No CSV is created or updated when there are no completed results. Export writes 
 
 - **SSH authentication, IPv4, UTF-8 files.** Supports failed-password and invalid-user messages; not a general log parser. IPv6, stdin and compressed input are not supported.
 - **Signals, not verdicts.** Thresholds identify activity for review. Successful logins do not count toward detections; neither a threshold nor VT reputation establishes malicious intent.
-- **Evidence is opt-in and terminal-only.** Original lines may contain sensitive data; review before sharing output or screenshots. Evidence collection uses additional memory, even with the five-attempt display limit.
+- **Evidence is opt-in and included in requested exports.** Original lines may contain sensitive data; review before sharing terminal output, CSV files or screenshots. Evidence collection uses additional memory, even with the five-attempt display limit.
 - **Yearless syslog dates.** The current year is assumed and a warning is shown when valid failed-event timestamps use it. No year rollover or timezone is inferred.
 - **Terminal width.** At least **72 columns** is recommended. Narrower terminals may wrap box borders. `NO_COLOR=1` disables colors; redirected output is static ASCII without branding or ANSI updates.
 

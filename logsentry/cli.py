@@ -193,7 +193,7 @@ def build_parser() -> LogSentryArgumentParser:
     output.add_argument(
         "-o", "--output",
         metavar="FILE",
-        help="Export processed IPs and context to a CSV file",
+        help="Export completed results to CSV, including requested evidence",
     )
     return parser
 
