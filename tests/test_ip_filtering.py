@@ -269,17 +269,45 @@ def test_cli_no_matching_results_never_queries_or_creates_csv(
     sleep.assert_not_called()
 
 
+def test_cli_mixed_filters_normalize_before_analysis(scan_files, monkeypatch):
+    log_file, output_file = scan_files
+    with log_file.open("a", encoding="utf-8") as stream:
+        stream.write(
+            "2026-07-20T08:03:00 srv sshd[8]: Failed password for root from 2001:db8::a\n"
+            "2026-07-20T08:04:00 srv sshd[9]: Failed password for root from 2001:DB8::A\n"
+        )
+    monkeypatch.setattr("sys.argv", _argv(
+        log_file, output_file, "-w", "60",
+        "--ip", "2001:0DB8:0:0:0:0:0:A", "--ip", "2001:DB8::A",
+        "--ip", "::ffff:8.8.8.8", "--ip", "10.0.0.1", "--ip", "::1",
+    ))
+
+    with patch("logsentry.main.analyze_log", wraps=analyze_log) as analyze:
+        main()
+
+    assert analyze.call_args.kwargs["ip_filter"] == {
+        "2001:db8::a", "8.8.8.8", "10.0.0.1", "::1",
+    }
+    assert [(r["ip"], r["window_attempts"]) for r in _csv_rows(output_file)] == [
+        ("8.8.8.8", "2"), ("10.0.0.1", "2"), ("2001:db8::a", "2"),
+    ]
+
+
 @pytest.mark.parametrize(
     "value",
-    ["999.1.1.1", "8.8.8", "008.8.8.8", "example.com", "8.8.8.0/24", "", "::1"],
+    [
+        "999.1.1.1", "8.8.8", "008.8.8.8", "example.com", "8.8.8.0/24", "",
+        "2001::db8::1", "2001:db8::/32", "fe80::1%eth0", "[::1]:22",
+        "::ffff:008.8.8.8",
+    ],
 )
 def test_cli_invalid_or_unsupported_ip_is_rejected_before_analysis(
     scan_files, monkeypatch, capsys, value,
 ):
-    """Do not accept hostnames, networks, malformed addresses or unsupported IPv6."""
+    """Reject the entire selection if any filter is invalid."""
     log_file, output_file = scan_files
     monkeypatch.setattr(
-        "sys.argv", _argv(log_file, output_file, "--ip", value),
+        "sys.argv", _argv(log_file, output_file, "--ip", "8.8.8.8", "--ip", value),
     )
 
     with patch("logsentry.main.analyze_log") as analyze:
@@ -292,4 +320,5 @@ def test_cli_invalid_or_unsupported_ip_is_rejected_before_analysis(
     error = capsys.readouterr().err
     assert "--ip" in error
     assert "IPv4" in error
+    assert "IPv6" in error
     assert "unrecognized arguments" not in error

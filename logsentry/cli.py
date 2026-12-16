@@ -6,8 +6,8 @@ import argparse
 import os
 import sys
 from typing import Optional
-import ipaddress
 from logsentry.branding import render_banner
+from logsentry.parser import normalize_ip
 from logsentry.terminal import colorize, detect_terminal
 
 
@@ -149,8 +149,8 @@ def build_parser() -> LogSentryArgumentParser:
     detection.add_argument(
         "--ip",
         action="append",
-        metavar="IPv4",
-        help="Only analyze this IPv4 address; repeat to select multiple addresses",
+        metavar="IP",
+        help="Only analyze this IPv4 or IPv6 address; repeat to select multiple addresses",
     )
 
     enrichment = parser.add_argument_group("VIRUSTOTAL AND DISPLAY")
@@ -227,21 +227,13 @@ def validate_args(
             "[ERROR] --threshold must be positive\n",
         )
     if args.ip is not None:
-        selected_ips = set()
         try:
-            for value in args.ip:
-                address = ipaddress.IPv4Address(value)
-                if str(address) != value:
-                    raise ValueError(
-                        f"{value!r} is not a canonical IPv4 address"
-                    )
-                selected_ips.add(str(address))
+            args.ip = {normalize_ip(value) for value in args.ip}
         except ValueError as exc:
             parser.exit(
                 2,
-                f"[ERROR] --ip requires valid IPv4 addresses: {exc}\n",
+                f"[ERROR] --ip requires valid IPv4 or IPv6 addresses: {exc}\n",
             )
-        args.ip = selected_ips
     if args.output:
         try:
             same_file = (
