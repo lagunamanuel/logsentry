@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 from logsentry.parser import (
     LogEvent,
+    analyze_log,
     extract_ips_from_log,
     has_burst,
     is_failed_login,
@@ -614,8 +615,17 @@ def test_extract_ips_ignores_incomplete_authentication_messages(
         ("8.8.8.8.example", None),
         ("8.8.8.8:22", None),
         ("001.2.3.4", None),
-        ("::ffff:8.8.8.8", None),
-        ("2001:db8::1", None),
+        ("::ffff:8.8.8.8", "8.8.8.8"),
+        ("::FFFF:c0a8:10a", "192.168.1.10"),
+        ("2001:db8::1", "2001:db8::1"),
+        ("2001:0DB8:0000:0000:0000:0000:0000:0001", "2001:db8::1"),
+        ("::1", "::1"),
+        ("::192.0.2.1", "::c000:201"),
+        ("2001:db8::1/64", None),
+        ("[2001:db8::1]:22", None),
+        ("fe80::1%eth0", None),
+        ("2001::db8::1", None),
+        ("::ffff:008.8.8.8", None),
         ("999.999.999.999", None),
     ],
 )
@@ -635,7 +645,7 @@ def test_parse_event_validates_complete_source_address(source, expected_ip):
 @pytest.mark.parametrize("window_seconds", [None, 60])
 @pytest.mark.parametrize(
     "source",
-    ["1.2.3.4.5", "001.2.3.4", "::ffff:8.8.8.8"],
+    ["1.2.3.4.5", "001.2.3.4", "::ffff:999.8.8.8"],
 )
 def test_extract_ips_rejects_invalid_source_tokens(
         tmp_path, window_seconds, source,
@@ -653,6 +663,48 @@ def test_extract_ips_rejects_invalid_source_tokens(
         threshold=1,
         window_seconds=window_seconds,
     ) == []
+
+
+def test_accepted_ipv6_event_is_normalized():
+    event = parse_event("sshd[2]: Accepted publickey for admin from 2001:DB8::A")
+    assert event == LogEvent("2001:db8::a", "accepted", "admin", None)
+
+
+@pytest.mark.parametrize("window_seconds", [None, 60])
+def test_equivalent_addresses_share_threshold_in_file_order(tmp_path, window_seconds):
+    log_file = tmp_path / "auth.log"
+    log_file.write_text(
+        "Jul 20 08:00:00 srv sshd[1]: Failed password for root from 2001:0DB8::1\n"
+        "Jul 20 08:00:01 srv sshd[2]: Failed password for root from ::ffff:192.168.1.10\n"
+        "Jul 20 08:00:02 srv sshd[3]: Failed password for root from 192.168.1.10\n"
+        "Jul 20 08:00:03 srv sshd[4]: Failed password for admin from 2001:db8::1\n"
+        "Jul 20 08:00:04 srv sshd[5]: Failed password for root from 2001:db8::2\n",
+        encoding="utf-8",
+    )
+    summaries = analyze_log(str(log_file), threshold=2, window_seconds=window_seconds)
+    assert [(s.ip, s.total_attempts) for s in summaries] == [
+        ("2001:db8::1", 2), ("192.168.1.10", 2),
+    ]
+    assert summaries[0].users == {"root": 1, "admin": 1}
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [("2001:0DB8::1", "2001:db8::1"), ("::ffff:192.168.1.10", "192.168.1.10")],
+)
+def test_normalized_pair_keeps_both_original_sources(tmp_path, first, second):
+    lines = [
+        f"Jul 20 08:00:00 srv sshd[1]: Invalid user admin from {first} port 4321",
+        f"Jul 20 08:00:01 srv sshd[1]: Failed password for invalid user admin from {second} port 4321 ssh2",
+    ]
+    log_file = tmp_path / "auth.log"
+    log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    summaries = analyze_log(str(log_file), threshold=1, evidence_limit=None)
+    assert len(summaries) == 1
+    assert summaries[0].total_attempts == 1
+    attempt, = summaries[0].evidence.attempts
+    assert attempt.event.ip == second
+    assert [(s.line_number, s.text) for s in attempt.sources] == list(enumerate(lines, 1))
 
 
 @pytest.mark.parametrize(
