@@ -145,8 +145,9 @@ def is_public_ip(ip: str) -> bool:
     """
     Returns True for globally routable unicast addresses.
 
-    Non-global addresses and multicast addresses are excluded from
-    VirusTotal lookups. Invalid strings also return False.
+    Non-global, multicast, reserved and site-local IPv6 addresses
+    are excluded from VirusTotal lookups. Invalid strings also
+    return False.
 
     Args:
         ip (str): The IP address to classify.
@@ -156,6 +157,13 @@ def is_public_ip(ip: str) -> bool:
     """
     try:
         address = ipaddress.ip_address(ip)
+
+        if isinstance(address, ipaddress.IPv6Address):
+            if address.is_reserved or address.is_site_local:
+                return False
+            if address in ipaddress.IPv6Network("3fff::/20"):
+                return False
+
         return address.is_global and not address.is_multicast
     except ValueError:
         return False

@@ -269,6 +269,49 @@ def test_cli_no_matching_results_never_queries_or_creates_csv(
     sleep.assert_not_called()
 
 
+@pytest.mark.parametrize("mode", [[], ["--vt"], ["--vt-premium", "--local-first"]])
+def test_ipv6_enrichment_only_sends_public_normalized_ips(scan_files, monkeypatch, mode):
+    log_file, output_file = scan_files
+    local = [
+        "::", "::1", "fe80::1", "fd00::1", "ff02::1", "2001:db8::1",
+        "3fff::1", "fec0::1", "4000::1", "::192.0.2.1", "::ffff:10.0.0.1",
+    ]
+    sources = [
+        "2606:4700:4700:0:0:0:0:1111", "2606:4700:4700::1111",
+        "::ffff:8.8.8.8", "8.8.8.8", *local,
+    ]
+    log_file.write_text("".join(
+        f"sshd[1]: Failed password for admin from {ip} port 4321 ssh2\n"
+        for ip in sources
+    ), encoding="utf-8")
+    monkeypatch.setenv("VT_API_KEY", "fake_key")
+    monkeypatch.setattr("sys.argv", _argv(log_file, output_file, "-t", "1", "-e", *mode))
+
+    with patch("logsentry.api.requests.get") as get, patch("logsentry.main.time.sleep"):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = {
+            "data": {"attributes": {"last_analysis_stats": {"malicious": 2}}},
+        }
+        main()
+
+    public = ["2606:4700:4700::1111", "8.8.8.8"]
+    expected = [
+        call(
+            f"https://www.virustotal.com/api/v3/ip_addresses/{ip}",
+            headers={"accept": "application/json", "x-apikey": "fake_key"},
+            timeout=(5, 20),
+        )
+        for ip in public
+    ]
+    assert get.call_args_list == (expected if mode else [])
+    with output_file.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == len(sources)
+    for row in rows:
+        expected_engines = "2" if mode and row["ip"] in public else "N/A"
+        assert row["malicious_engines"] == expected_engines
+
+
 def test_cli_mixed_filters_normalize_before_analysis(scan_files, monkeypatch):
     log_file, output_file = scan_files
     with log_file.open("a", encoding="utf-8") as stream:
