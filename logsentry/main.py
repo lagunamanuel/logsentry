@@ -1,10 +1,87 @@
 import time
 import os
+import sys
 from logsentry.api import check_ip_virustotal, summarize_vt_data
 from logsentry.cli import build_parser, validate_args
 from logsentry.display import ConsoleDisplay, report_vt_result
 from logsentry.parser import AnalysisDiagnostics, analyze_log, is_public_ip
-from logsentry.reporter import result_rows
+from logsentry.reporter import json_report, json_result, result_rows
+
+def _export_results(
+        args,
+        results: list,
+        display: ConsoleDisplay,
+        *,
+        vt_enabled: bool,
+        evidence_limit,
+        assumed_year,
+        interrupted: bool,
+) -> bool:
+    """Export completed results once per requested destination."""
+    from logsentry.reporter import export_to_csv, export_to_json
+
+    csv_data = None
+    json_data = None
+    success = True
+
+    for path in args.output:
+        is_json = path.lower().endswith(".json")
+        file_format = "JSON" if is_json else "CSV"
+
+        try:
+            if is_json:
+                if json_data is None:
+                    items = [
+                        json_result(
+                            summary,
+                            result,
+                            vt_enabled=vt_enabled,
+                            query_vt=query_vt,
+                        )
+                        for summary, result, query_vt in results
+                    ]
+
+                    json_data = json_report(
+                        items,
+                        threshold=args.threshold,
+                        window_seconds=args.window,
+                        ip_filter=args.ip,
+                        assumed_year=assumed_year,
+                        vt_enabled=vt_enabled,
+                        evidence_limit=evidence_limit,
+                        interrupted=interrupted,
+                    )
+
+                export_to_json(json_data, path)
+
+            else:
+                if csv_data is None:
+                    csv_data = []
+
+                    for summary, result, _ in results:
+                        csv_data.extend(result_rows(summary, result))
+
+                export_to_csv(csv_data, path)
+
+        except OSError as exc:
+            print(
+                f"[ERROR] Cannot write {file_format} file '{path}': {exc}",
+                file=sys.stderr,
+            )
+            success = False
+            continue
+
+        display.exported(path)
+
+        try:
+            size = os.path.getsize(path)
+        except OSError as exc:
+            display.warn_export_size(file_format, exc)
+        else:
+            display.export_size(file_format, size)
+
+    return success
+
 
 def main() -> None:
     """
@@ -37,7 +114,6 @@ def main() -> None:
         local_first=local_first,
     )
     started_at = time.monotonic()
-    exported_size = None
     diagnostics = AnalysisDiagnostics()
     try:
         summaries = analyze_log(
@@ -98,7 +174,7 @@ def main() -> None:
                     lookup.complete(result["malicious_engines"])
 
             if args.output:
-                results.extend(result_rows(summary, result))
+                results.append((summary, result, query_vt))
 
             if summary.timestamps_mixed and not local_first:
                 display.warn_mixed_timestamps(ip)
@@ -117,26 +193,27 @@ def main() -> None:
         interrupted = True
         display.interrupted()
     display.start_summary()
+    export_success = True
+
     if args.output and results:
-        from logsentry.reporter import export_to_csv
+        export_success = _export_results(
+            args,
+            results,
+            display,
+            vt_enabled=vt_enabled,
+            evidence_limit=evidence_limit,
+            assumed_year=diagnostics.assumed_year,
+            interrupted=interrupted,
+        )
 
-        try:
-            export_to_csv(results, args.output)
-        except OSError as exc:
-            parser.exit(
-                1,
-                f"[ERROR] Cannot write CSV file '{args.output}': {exc}\n",
-            )
-
-        display.exported(args.output)
-        try:
-            exported_size = os.path.getsize(args.output)
-        except OSError as exc:
-            display.warn_export_size(exc)
     elapsed_seconds = int(time.monotonic() - started_at)
-    display.finish(elapsed_seconds, exported_size)
+    display.finish(elapsed_seconds)
+
     if interrupted:
         raise SystemExit(130)
+
+    if not export_success:
+        raise SystemExit(1)
 
 
 def evaluate_vt_data(
