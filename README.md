@@ -24,11 +24,11 @@
   <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="LogSentry analyzing an SSH log: failed attempts, targeted users, dates and a VirusTotal result"></a>
 </p>
 
-LogSentry groups failed SSH authentication attempts by source IPv4, selects IPs meeting a threshold, and shows their local context. Use it entirely offline, or enrich selected public IPs with VirusTotal. It does not confirm attacks or compromise.
+LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 address and shows the context for each IP that meets your threshold. Use it entirely offline, or enrich selected public IPs with VirusTotal. It does not confirm attacks or compromise.
 
 | Analyze locally | Add reputation context | Keep the results |
 | --- | --- | --- |
-| Counts, usernames, time windows and optional source-line evidence | Sequential or local-first lookups; non-public IPs stay local | CSV summaries or requested evidence, including completed results on cancellation |
+| Counts, usernames, time windows and optional source-line evidence | Sequential or local-first lookups; non-public IPs stay local | CSV, structured JSON or both from one scan, including requested evidence |
 
 ## Installation
 
@@ -72,6 +72,12 @@ logsentry -l auth.log
 
 ```bash
 logsentry -l auth.log --ip 8.8.8.8 -e
+```
+
+**Save the same findings for a spreadsheet and a script:**
+
+```bash
+logsentry -l auth.log -e -o results.csv -o report.json
 ```
 
 **Optional VirusTotal enrichment:**
@@ -129,21 +135,29 @@ logsentry -l auth.log -t 5 -w 60
 ### Filter specific IPs
 
 ```bash
-# Analyze one source IPv4.
+# Analyze one IPv6 address.
+logsentry -l auth.log --ip 2001:db8::1
+
+# Analyze one IPv4 address.
 logsentry -l auth.log --ip 8.8.8.8
 
 # Select multiple addresses while keeping threshold and window conditions.
-logsentry -l auth.log --ip 8.8.8.8 --ip 1.1.1.1 -t 5 -w 60
+logsentry -l auth.log --ip 8.8.8.8 --ip 2001:db8::1 -t 5 -w 60
 ```
 
-Repeat `--ip` to select multiple addresses. Without it, all source IPv4
-addresses are considered. Duplicate filters do not duplicate results,
-and results retain their original file order.
+Without `--ip`, LogSentry considers both address families. Repeat `--ip`
+to select a subset. Results retain file order and must still meet the
+threshold and window conditions.
 
-Filtering does not bypass the threshold or time window. Only matching,
-qualifying IPs appear in the output and CSV or receive optional
-VirusTotal enrichment; non-public IPs still remain local. Hostnames,
-CIDR ranges and IPv6 are not accepted.
+| Addresses in a log or filter | Counted together as |
+| --- | --- |
+| `2001:0DB8:0:0:0:0:0:1` and `2001:db8::1` | `2001:db8::1` |
+| `::ffff:192.168.1.10` and `192.168.1.10` | `192.168.1.10` |
+
+Equivalent addresses share a count and at most one lookup per scan.
+Evidence preserves the original spelling on each source line.
+Use individual IPs without hostnames, CIDR prefixes, zone IDs (`%eth0`)
+or bracketed ports. IPv4 octets must have no leading zeros.
 
 ### Inspect the counted attempts
 
@@ -192,8 +206,8 @@ during analysis; the five-attempt sample limits what is shown, **not peak
 memory usage**. `--evidence-all` can also produce very large output.
 
 Evidence explains the count, **not whether an intrusion occurred**.
-Add `-o results.csv` to save the requested evidence as well as the IP context.
-The CSV contains the same selected attempts as the terminal: the sample
+Add `-o results.csv`, `-o report.json` or both to save the IP context and
+the same selected attempts as the terminal: the sample
 with `-e`, or all attempts in scope with `--evidence-all`.
 
 <details>
@@ -204,13 +218,13 @@ with `-e`, or all attempts in scope with `--evidence-all`.
 | `-l`, `--log LOG` | Required UTF-8 SSH authentication log |
 | `-t`, `--threshold N` | Positive failed-attempt threshold; default `5` |
 | `-w`, `--window SECONDS` | Positive window duration; disabled by default |
-| `--ip IPv4` | Restrict analysis to this address; repeat to select multiple IPs |
+| `--ip IP` | Select an IPv4 or IPv6 address; repeat to select multiple IPs |
 | `--vt` | Enable VirusTotal lookups with delays; requires `VT_API_KEY` |
 | `--vt-premium` | Enable VirusTotal lookups without delays; requires `VT_API_KEY` and appropriate API quota |
 | `--local-first` | Show all local context before enrichment; has no effect without a VT mode |
 | `-e`, `--evidence` | Show up to 5 counted attempts per qualifying IP, with source lines |
 | `--evidence-all` | Show all counted attempts in scope; enables evidence and overrides `-e`; potentially large output |
-| `-o`, `--output FILE` | Export completed results, including requested evidence; destination must include a filename and must not refer to the input log, even through links |
+| `-o`, `--output FILE` | Export completed results and requested evidence. Repeat for multiple files. Use `.json` for JSON; other names produce CSV |
 | `-h`, `--help` | Show grouped help and examples |
 
 `--vt` and `--vt-premium` are mutually exclusive. Neither option verifies your account's subscription or increases its quota.
@@ -221,7 +235,14 @@ Run `logsentry --help` for the current interactive help.
 
 ## Results and export
 
+**One scan, multiple files.** Repeat `-o` in either order. LogSentry
+analyzes the log once and reuses the same completed results and VirusTotal
+lookups for every destination.
+
 ```bash
+# Save structured results and a CSV from the same activity window.
+logsentry -l auth.log -w 60 -e -o report.json -o attempts.csv
+
 # Export one summary row per completed IP.
 logsentry -l auth.log --vt --local-first -o results.csv
 
@@ -232,7 +253,82 @@ logsentry -l auth.log -e -o evidence.csv
 logsentry -l auth.log --ip 8.8.8.8 -t 5 -w 60 --evidence-all -o evidence-all.csv
 ```
 
-**`-o` saves the requested results without an additional evidence-export flag.**
+Filenames ending in `.json` (case-insensitive) produce UTF-8 JSON.
+All other names, including those without an extension, produce CSV.
+**If a script previously wrote CSV to a `.json` filename, rename its destination.**
+Each destination must be distinct from the input log and other outputs.
+LogSentry checks for duplicate paths and links before analysis.
+
+| Format | Without evidence | With `-e` or `--evidence-all` |
+| --- | --- | --- |
+| JSON | One object per completed IP | Attempts and source lines nested under each IP |
+| CSV | One row per completed IP | One row per selected attempt with repeated IP context |
+
+<details>
+<summary>JSON schema v1 and example report</summary>
+
+For example, `logsentry -l auth.log -t 1 -e -o report.json` on a file
+containing the single line below produces this report:
+
+```json
+{
+  "schema_version": 1,
+  "analysis": {
+    "threshold": 1,
+    "window_seconds": null,
+    "ip_filter": null,
+    "assumed_year": null,
+    "virustotal_enabled": false,
+    "evidence_mode": "sample",
+    "interrupted": false
+  },
+  "results": [
+    {
+      "ip": "2001:db8::1",
+      "total_attempts": 1,
+      "users": {"root": 1},
+      "first_seen": "2026-07-20T08:00:00",
+      "last_seen": "2026-07-20T08:00:00",
+      "window": null,
+      "virustotal": {"status": "disabled", "malicious_engines": null},
+      "evidence": {
+        "log_path": "auth.log",
+        "scope": "whole_file",
+        "total_attempts": 1,
+        "shown_attempts": 1,
+        "attempts": [
+          {
+            "number": 1,
+            "username": "root",
+            "timestamp": "2026-07-20T08:00:00",
+            "sources": [
+              {
+                "line_number": 1,
+                "text": "2026-07-20T08:00:00 srv sshd[1]: Failed password for root from 2001:DB8::1 port 42 ssh2"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+- `schema_version` identifies the report format independently of the CLI version.
+- `analysis.ip_filter` is a sorted list of normalized addresses or `null` for all IPs.
+  `assumed_year` records the year used for yearless timestamps, if applicable.
+  `evidence_mode` is `disabled`, `sample` or `all`.
+- `results` follows file order. Dates use ISO 8601 or `null` when unavailable.
+  With `-w`, `window` contains `start`, `end`, `attempts` and `users`.
+- `evidence` is `null` unless requested. Its scope is `whole_file` or
+  `selected_window`. A correlated attempt has two entries in `sources`.
+- `virustotal.status` is `disabled`, `non_public`, `success` or `error`.
+  Only `success` carries a numeric `malicious_engines` count, including zero.
+
+</details>
+
+### Reading the results
 
 | Evidence options | CSV layout |
 | --- | --- |
@@ -252,7 +348,17 @@ source lines. With `--local-first`, evidence is not exported twice.
 
 **Privacy and quotas.** Local analysis makes no external requests and needs no API key. Both VT modes require `VT_API_KEY` and send selected public IPs to VirusTotal. With `--vt`, a 15-second delay follows public-IP lookups while results remain; `--vt-premium` skips delays, not animations. Your account's quotas and [VirusTotal's terms](https://docs.virustotal.com/docs/please-give-me-an-api-key) still apply.
 
-**Cancellation.** Press Ctrl+C once to export completed IP results when `-o` is set, then exit with status `130`. Merely displaying local context does not complete an IP: pending or interrupted lookups are excluded, while completed unsuccessful lookups are included as `N/A`. A second interrupt during saving is not intercepted.
+**Cancellation.** Press Ctrl+C during result processing to save completed IPs
+to every requested destination and exit with status `130`. JSON records
+`analysis.interrupted: true`. Pending or interrupted lookups are excluded
+even if local context was displayed. Completed unsuccessful lookups remain
+in the report (`N/A` in CSV, `error` in JSON). A second interrupt during
+saving is not intercepted.
+
+**File handling.** With no completed results, files remain untouched.
+Otherwise each export replaces existing contents. Writes are **not atomic**:
+a failed write may leave a partial file. On a file I/O error, LogSentry
+reports the affected path and tries the remaining destinations.
 
 <details>
 <summary>CSV fields and import notes</summary>
@@ -267,7 +373,7 @@ ip,malicious_engines,total_attempts,users,first_seen,last_seen,window_start,wind
 
 | Fields | Contents |
 | --- | --- |
-| `ip`, `malicious_engines` | Source IPv4 and the VT count or `N/A` |
+| `ip`, `malicious_engines` | Normalized IPv4 or IPv6 address and the VT count or `N/A` |
 | `total_attempts`, `users` | Whole-file counts, even when detection uses a window |
 | `first_seen`, `last_seen` | Earliest and latest dated counted attempts, in ISO 8601 |
 | `window_start`, `window_end`, `window_attempts`, `window_users` | Most active inclusive interval; ties choose the earliest. Empty without `--window` |
@@ -318,8 +424,6 @@ layout are unchanged. Consumers using evidence options must handle the
 
 Undated attempts contribute to global totals, not dates or windows. Mixed timezone-aware and naive timestamps leave global first/last fields empty and produce a warning; window mode rejects that mixture for an IP.
 
-No CSV is created or updated when there are no completed results. Export writes are **not atomic**: a write failure can leave a partial file.
-
 </details>
 
 <details>
@@ -328,7 +432,7 @@ No CSV is created or updated when there are no completed results. Export writes 
 | Code | Meaning |
 | --- | --- |
 | `0` | Processing completed; individual VT failures may still appear as `N/A` |
-| `1` | Log reading or CSV writing failed |
+| `1` | Log reading failed or at least one requested export failed during normal processing |
 | `2` | Invalid arguments or configuration |
 | `130` | Cancelled with Ctrl+C |
 
@@ -336,16 +440,16 @@ No CSV is created or updated when there are no completed results. Export writes 
 
 ## Scope and limitations
 
-- **SSH authentication, IPv4, UTF-8 files.** Supports failed-password and invalid-user messages; not a general log parser. IPv6, stdin and compressed input are not supported.
+- **SSH authentication, IPv4 and IPv6.** Reads failed-password and invalid-user messages from a single UTF-8 file. Standard input and compressed logs are unsupported.
 - **Signals, not verdicts.** Thresholds identify activity for review. Successful logins do not count toward detections; neither a threshold nor VT reputation establishes malicious intent.
-- **Evidence is opt-in and included in requested exports.** Original lines may contain sensitive data; review before sharing terminal output, CSV files or screenshots. Evidence collection uses additional memory, even with the five-attempt display limit.
+- **Evidence is opt-in and included in every requested export.** Review original lines and log paths before sharing reports or screenshots. Evidence collection uses additional memory, even with the five-attempt display limit. Exporting both formats keeps both representations in memory.
 - **Yearless syslog dates.** The current year is assumed and a warning is shown when valid failed-event timestamps use it. No year rollover or timezone is inferred.
 - **Terminal width.** At least **72 columns** is recommended. Narrower terminals may wrap box borders. `NO_COLOR=1` disables colors; redirected output is static ASCII without branding or ANSI updates.
 
 <details>
 <summary>Counting, correlation and timestamps</summary>
 
-An `Invalid user` entry and a matching `Failed password for invalid user` entry count as one attempt when host, SSH PID, username and IPv4 match, the timestamps are at most five seconds apart, and neither connection closure nor conflicting ports prevents correlation. Unmatched entries count separately. A correlated pair uses the password-failure timestamp; distinct attempts can share a timestamp.
+An `Invalid user` entry and a matching `Failed password for invalid user` entry count as one attempt when host, SSH PID, username and normalized IP match, the timestamps are at most five seconds apart, and neither connection closure nor conflicting ports prevents correlation. Unmatched entries count separately. A correlated pair uses the password-failure timestamp; distinct attempts can share a timestamp.
 
 Timestamps may be classic syslog (`Jul 20 08:12:01`) or ISO 8601 (`2026-07-20T08:12:01`, optionally with fractional seconds, an offset or `Z`).
 
@@ -379,7 +483,7 @@ Distribution artifacts are retained for seven days. Release publication is manua
 
 </details>
 
-**Future direction:** structured output and more practical inputs. MITRE ATT&CK mappings would describe justified rule associations, not confirm attacks. ML and a GUI remain optional research directions, not current features or release commitments.
+**Future direction:** correlate successful logins with preceding failures, support explicit syslog years and make rotated logs easier to analyze. Any future MITRE ATT&CK mappings would describe rule associations without claiming a confirmed attack.
 
 ## License
 
