@@ -237,3 +237,17 @@ def export_to_csv(data: list, filename: str) -> None:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(data)
+
+
+
+def export_to_json(data: dict, filename: str) -> None:
+    """Export a structured JSON report as a UTF-8 file."""
+    with open(filename, mode="w", encoding="utf-8") as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        file.write("\n")
