@@ -1,6 +1,6 @@
 import csv
 import json
-
+from typing import Optional
 from logsentry.parser import IPSummary
 
 
@@ -99,6 +99,132 @@ def result_rows(summary: IPSummary, result: dict) -> list[dict]:
 
     return rows
 
+def json_result(
+        summary: IPSummary,
+        result: dict,
+        *,
+        vt_enabled: bool,
+        query_vt: bool,
+) -> dict:
+    """Build a structured JSON result for one completed IP."""
+    window = summary.window
+    evidence = summary.evidence
+    engines = result["malicious_engines"]
+
+    if not vt_enabled:
+        status = "disabled"
+    elif not query_vt:
+        status = "non_public"
+    elif engines == "N/A":
+        status = "error"
+    else:
+        status = "success"
+
+    window_data = None
+    if window is not None:
+        window_data = {
+            "start": window.start.isoformat(),
+            "end": window.end.isoformat(),
+            "attempts": window.attempts,
+            "users": window.users,
+        }
+
+    evidence_data = None
+    if evidence is not None:
+        attempts = []
+
+        for index, attempt in enumerate(evidence.attempts, start=1):
+            event = attempt.event
+            attempts.append({
+                "number": index,
+                "username": event.username,
+                "timestamp": (
+                    event.timestamp.isoformat()
+                    if event.timestamp is not None
+                    else None
+                ),
+                "sources": [
+                    {
+                        "line_number": source.line_number,
+                        "text": source.text,
+                    }
+                    for source in attempt.sources
+                ],
+            })
+
+        evidence_data = {
+            "log_path": evidence.log_path,
+            "scope": (
+                "selected_window"
+                if window is not None
+                else "whole_file"
+            ),
+            "total_attempts": evidence.total_attempts,
+            "shown_attempts": len(attempts),
+            "attempts": attempts,
+        }
+
+    return {
+        "ip": summary.ip,
+        "total_attempts": summary.total_attempts,
+        "users": summary.users,
+        "first_seen": (
+            summary.first_seen.isoformat()
+            if summary.first_seen is not None
+            else None
+        ),
+        "last_seen": (
+            summary.last_seen.isoformat()
+            if summary.last_seen is not None
+            else None
+        ),
+        "window": window_data,
+        "virustotal": {
+            "status": status,
+            "malicious_engines": (
+                engines if status == "success" else None
+            ),
+        },
+        "evidence": evidence_data,
+    }
+
+def json_report(
+        results: list[dict],
+        *,
+        threshold: int,
+        window_seconds: Optional[int],
+        ip_filter: Optional[set[str]],
+        assumed_year: Optional[int],
+        vt_enabled: bool,
+        evidence_limit: Optional[int],
+        interrupted: bool,
+) -> dict:
+    """Build a versioned JSON report with analysis metadata."""
+    if evidence_limit is None:
+        evidence_mode = "all"
+    elif evidence_limit == 0:
+        evidence_mode = "disabled"
+    else:
+        evidence_mode = "sample"
+
+    return {
+        "schema_version": 1,
+        "analysis": {
+            "threshold": threshold,
+            "window_seconds": window_seconds,
+            "ip_filter": (
+                sorted(ip_filter)
+                if ip_filter is not None
+                else None
+            ),
+            "assumed_year": assumed_year,
+            "virustotal_enabled": vt_enabled,
+            "evidence_mode": evidence_mode,
+            "interrupted": interrupted,
+        },
+        "results": results,
+    }
+
 
 
 def export_to_csv(data: list, filename: str) -> None:
@@ -111,3 +237,17 @@ def export_to_csv(data: list, filename: str) -> None:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(data)
+
+
+
+def export_to_json(data: dict, filename: str) -> None:
+    """Export a structured JSON report as a UTF-8 file."""
+    with open(filename, mode="w", encoding="utf-8") as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        file.write("\n")

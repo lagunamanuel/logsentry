@@ -1,7 +1,9 @@
 from datetime import datetime
 import re
 
-from logsentry.boxes import render_ip_context
+import pytest
+
+from logsentry.boxes import render_ip_context, render_lookup_context
 from logsentry.parser import IPSummary, WindowSummary
 
 
@@ -82,3 +84,29 @@ def test_render_ip_context_colors_ip_without_changing_box_layout():
 
     assert "\x1b[33m[IP] 8.8.8.8\x1b[0m" in colored
     assert re.sub(r"\x1b\[[0-9;]*m", "", colored) == plain
+
+
+@pytest.mark.parametrize("render", [render_ip_context, render_lookup_context])
+def test_full_length_ipv6_fits_colored_cli_box(render):
+    ip = "2606:4700:abcd:1234:5678:90ab:cdef:1111"
+    summary = IPSummary(ip, 1, {"root": 1}, None, None)
+    output = render(summary, width=72, use_unicode=True, use_color=True)
+    lines = output.splitlines()
+
+    assert f"\x1b[33m[IP] {ip}\x1b[0m" in lines[0]
+    assert output.count(ip) == 1
+    assert lines[0].startswith("┌") and lines[0].endswith("┐")
+    assert all(len(re.sub(r"\x1b\[[0-9;]*m", "", line)) == 72 for line in lines)
+
+
+@pytest.mark.parametrize("render", [render_ip_context, render_lookup_context])
+def test_narrow_ascii_box_wraps_ipv6_without_truncating(render):
+    ip = "2606:4700:abcd:1234:5678:90ab:cdef:1111"
+    summary = IPSummary(ip, 1, {"root": 1}, None, None)
+    output = render(summary, width=40, use_unicode=False)
+    lines = output.splitlines()
+
+    assert output.isascii() and "\x1b" not in output
+    assert all(len(line) == 40 for line in lines)
+    content = "".join(line[2:-2].strip() for line in lines[1:-1])
+    assert content.startswith(f"[IP] {ip}")

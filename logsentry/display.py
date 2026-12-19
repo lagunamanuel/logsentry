@@ -404,16 +404,27 @@ class ConsoleDisplay:
         print(file=self._stream)
         self._message(f"[FILE] Results exported to {path}", "cyan")
 
-    def warn_export_size(self, error: OSError) -> None:
+    def export_size(self, file_format: str, size: int) -> None:
+        """Displays the size of a successfully written export."""
+        self._message(
+            f"[FILE] {file_format} size: {size} bytes",
+            "cyan",
+        )
+
+    def warn_export_size(
+            self,
+            file_format: str,
+            error: OSError,
+    ) -> None:
         """Reports an unavailable file size without treating export as failed."""
         self._message(
-            f"[WARN] Could not determine CSV size: {error}",
+            f"[WARN] Could not determine {file_format} size: {error}",
             "yellow",
             error=True,
         )
 
-    def finish(self, elapsed_seconds: int, exported_size: Optional[int]) -> None:
-        """Displays elapsed time and the size of a successfully written export."""
+    def finish(self, elapsed_seconds: int) -> None:
+        """Displays the total elapsed execution time."""
         hours, remainder = divmod(elapsed_seconds, 3600)
         minutes, seconds = divmod(remainder, 60)
         print(file=self._stream)
@@ -421,8 +432,3 @@ class ConsoleDisplay:
             f"[DONE] Elapsed time: {hours}:{minutes:02d}:{seconds:02d}",
             "green",
         )
-        if exported_size is not None:
-            self._message(
-                f"[FILE] CSV size: {exported_size} bytes",
-                "cyan",
-            )

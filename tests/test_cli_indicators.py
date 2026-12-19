@@ -43,8 +43,9 @@ def test_display_indicators_respect_each_output_stream(
     display.warn_mixed_timestamps("8.8.8.8")
     display.interrupted()
     display.exported("results.csv")
-    display.warn_export_size(OSError("size unavailable"))
-    display.finish(65, 123)
+    display.export_size("CSV", 123)
+    display.warn_export_size("CSV", OSError("size unavailable"))
+    display.finish(65)
 
     stdout = output.getvalue()
     stderr = errors.getvalue()

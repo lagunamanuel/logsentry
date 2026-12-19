@@ -6,8 +6,8 @@ import argparse
 import os
 import sys
 from typing import Optional
-import ipaddress
 from logsentry.branding import render_banner
+from logsentry.parser import normalize_ip
 from logsentry.terminal import colorize, detect_terminal
 
 
@@ -149,8 +149,8 @@ def build_parser() -> LogSentryArgumentParser:
     detection.add_argument(
         "--ip",
         action="append",
-        metavar="IPv4",
-        help="Only analyze this IPv4 address; repeat to select multiple addresses",
+        metavar="IP",
+        help="Only analyze this IPv4 or IPv6 address; repeat to select multiple addresses",
     )
 
     enrichment = parser.add_argument_group("VIRUSTOTAL AND DISPLAY")
@@ -192,10 +192,27 @@ def build_parser() -> LogSentryArgumentParser:
     )
     output.add_argument(
         "-o", "--output",
+        action="append",
         metavar="FILE",
-        help="Export completed results to CSV, including requested evidence",
+        help=(
+            "Export completed results, including requested evidence; "
+            "use .json for JSON or CSV otherwise. "
+            "Repeat to export multiple files"
+        ),
     )
     return parser
+
+def _same_path(first: str, second: str) -> bool:
+    """Check whether two paths refer to the same destination."""
+    if os.path.realpath(first) == os.path.realpath(second):
+        return True
+
+    return (
+        os.path.exists(first)
+        and os.path.exists(second)
+        and os.path.samefile(first, second)
+    )
+
 
 
 def validate_args(
@@ -227,41 +244,40 @@ def validate_args(
             "[ERROR] --threshold must be positive\n",
         )
     if args.ip is not None:
-        selected_ips = set()
         try:
-            for value in args.ip:
-                address = ipaddress.IPv4Address(value)
-                if str(address) != value:
-                    raise ValueError(
-                        f"{value!r} is not a canonical IPv4 address"
-                    )
-                selected_ips.add(str(address))
+            args.ip = {normalize_ip(value) for value in args.ip}
         except ValueError as exc:
             parser.exit(
                 2,
-                f"[ERROR] --ip requires valid IPv4 addresses: {exc}\n",
+                f"[ERROR] --ip requires valid IPv4 or IPv6 addresses: {exc}\n",
             )
-        args.ip = selected_ips
     if args.output:
+        destinations = []
+
         try:
-            same_file = (
-                os.path.realpath(args.log)
-                == os.path.realpath(args.output)
-            )
-            if (
-                not same_file
-                and os.path.exists(args.log)
-                and os.path.exists(args.output)
-            ):
-                same_file = os.path.samefile(args.log, args.output)
+            for path in args.output:
+                if not os.path.basename(path):
+                    parser.exit(
+                        2,
+                        "[ERROR] --output requires a filename\n",
+                    )
+
+                if _same_path(args.log, path):
+                    parser.exit(
+                        2,
+                        "[ERROR] --output must not refer to the input log file\n",
+                    )
+
+                if any(_same_path(path, other) for other in destinations):
+                    parser.exit(
+                        2,
+                        f"[ERROR] Duplicate output destination: {path!r}\n",
+                    )
+
+                destinations.append(path)
+
         except OSError as exc:
             parser.exit(2, f"[ERROR] Cannot compare input/output paths: {exc}\n")
-
-        if same_file:
-            parser.exit(
-                2,
-                "[ERROR] --output must not refer to the input log file\n",
-            )
 
     if args.vt_mode is not None and not os.environ.get("VT_API_KEY"):
         parser.exit(

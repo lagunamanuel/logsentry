@@ -23,7 +23,7 @@ ISO_TIMESTAMP = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|
 #   "Failed password for invalid user admin from 1.2.3.4"
 #   "Accepted publickey for manuel from 1.2.3.4"
 #   "Invalid user admin from 1.2.3.4"
-# Capture the complete source token; parse_event validates it as IPv4.
+# Capture the complete source token; parse_event validates and normalizes it.
 EVENT_PATTERN = re.compile(
     r'(?:(?P<kind>Failed|Accepted) \S+ for (?:invalid user )?|Invalid user )'
     r'(?P<username>\S+) from (?P<ip>\S+)'
@@ -113,13 +113,41 @@ def is_failed_login(line: str) -> bool:
     """
     return any(marker in line for marker in FAILED_LOGIN_MARKERS)
 
+def normalize_ip(raw_ip: str) -> str:
+    """
+    Validate and normalize an IPv4 or IPv6 address.
+
+    IPv4-mapped IPv6 addresses are represented as IPv4.
+    Scoped addresses and non-canonical IPv4 components are rejected.
+
+    Raises:
+        ValueError: If the address is invalid or unsupported.
+    """
+    if "%" in raw_ip:
+        raise ValueError("Scoped IP addresses are not supported")
+
+    if "." in raw_ip:
+        ipv4_part = raw_ip.rsplit(":", 1)[-1]
+        if str(ipaddress.IPv4Address(ipv4_part)) != ipv4_part:
+            raise ValueError("Non-canonical IPv4 address")
+
+    address = ipaddress.ip_address(raw_ip)
+
+    if isinstance(address, ipaddress.IPv6Address):
+        mapped = address.ipv4_mapped
+        if mapped is not None:
+            return str(mapped)
+
+    return str(address)
+
 
 def is_public_ip(ip: str) -> bool:
     """
     Returns True for globally routable unicast addresses.
 
-    Non-global addresses and multicast addresses are excluded from
-    VirusTotal lookups. Invalid strings also return False.
+    Non-global, multicast, reserved and site-local IPv6 addresses
+    are excluded from VirusTotal lookups. Invalid strings also
+    return False.
 
     Args:
         ip (str): The IP address to classify.
@@ -129,6 +157,13 @@ def is_public_ip(ip: str) -> bool:
     """
     try:
         address = ipaddress.ip_address(ip)
+
+        if isinstance(address, ipaddress.IPv6Address):
+            if address.is_reserved or address.is_site_local:
+                return False
+            if address in ipaddress.IPv6Network("3fff::/20"):
+                return False
+
         return address.is_global and not address.is_multicast
     except ValueError:
         return False
@@ -189,18 +224,14 @@ def parse_event(line: str, year: Optional[int] = None) -> Optional[LogEvent]:
     if not match:
         return None
 
-    raw_ip = match.group("ip")
     try:
-        address = ipaddress.IPv4Address(raw_ip)
+        ip = normalize_ip(match.group("ip"))
     except ValueError:
-        return None
-
-    if str(address) != raw_ip:
         return None
 
     kind = "accepted" if match.group("kind") == "Accepted" else "failed"
     return LogEvent(
-        ip=raw_ip,
+        ip=ip,
         kind=kind,
         username=match.group("username"),
         timestamp=parse_timestamp(line, year),
