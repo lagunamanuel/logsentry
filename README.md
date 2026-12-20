@@ -25,11 +25,18 @@
   <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="Local scan of examples/auth.log showing seven failures from 192.0.2.42 and five from 2001:db8::7"></a>
 </p>
 
-LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 address and shows the context for each IP that meets your threshold. Use it entirely offline, or enrich selected public IPs with VirusTotal. It does not confirm attacks or compromise.
+LogSentry is a lightweight command-line tool for system administrators, incident responders and forensic analysts investigating failed SSH logins.
 
-| Analyze locally | Add reputation context | Keep the results |
-| --- | --- | --- |
-| Counts, usernames, time windows and optional source-line evidence | Sequential or local-first lookups; non-public IPs stay local | CSV, structured JSON or both from one scan, including requested evidence |
+It groups failures by IPv4 or IPv6 address, shows which accounts were targeted and lets you trace counted attempts back to the original log lines. Analysis runs locally by default. You can optionally check selected public IPs with VirusTotal.
+
+## Use cases
+
+| Use case | How LogSentry helps |
+| --- | --- |
+| **System administration** | Review failed SSH logins on a Linux server and find IPs that reach a threshold within a time window. |
+| **Incident response** | Investigate which accounts a suspicious IP targeted and when its activity peaked. |
+| **Digital forensics** | Examine a collected log offline and verify counted attempts against the original text and line numbers. |
+| **Security automation** | Export structured JSON for scripts and CSV for manual review in a single scan. |
 
 ## Installation
 
@@ -111,6 +118,16 @@ logsentry -l auth.log --ip 8.8.8.8 -e
 ```bash
 logsentry -l auth.log -e -o results.csv -o report.json
 ```
+
+**Offline forensic analysis:**
+
+```bash
+logsentry -l evidence/auth.log --evidence-all -o findings.json -o findings.csv
+```
+
+Run this from a working directory containing an `evidence/` folder. Both reports
+include source text and line numbers for every counted attempt from IPs that
+meet the threshold. The reports are written outside the evidence folder.
 
 **Optional VirusTotal enrichment:**
 
@@ -478,6 +495,7 @@ Undated attempts contribute to global totals, not dates or windows. Mixed timezo
 
 ## Scope and limitations
 
+- **Forensic scope.** LogSentry supports forensic triage. It does not acquire evidence, verify source file integrity, establish chain of custody or confirm a compromise.
 - **SSH authentication, IPv4 and IPv6.** Reads failed-password and invalid-user messages from a single UTF-8 file. Standard input and compressed logs are unsupported.
 - **Signals, not verdicts.** Thresholds identify activity for review. Successful logins do not count toward detections; neither a threshold nor VT reputation establishes malicious intent.
 - **Evidence is opt-in and included in every requested export.** Review original lines and log paths before sharing reports or screenshots. Evidence collection uses additional memory, even with the five-attempt display limit. Exporting both formats keeps both representations in memory.
