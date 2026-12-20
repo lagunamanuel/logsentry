@@ -7,7 +7,8 @@
 
 <p align="center">
   <a href="https://github.com/lagunamanuel/logsentry/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lagunamanuel/logsentry/ci.yml?style=flat-square&amp;label=CI&amp;labelColor=24292f" alt="CI"></a>
-  <a href="#installation"><img src="https://img.shields.io/badge/Python-%3E%3D3.9-0e7490?style=flat-square&amp;labelColor=24292f" alt="Python 3.9 or newer"></a>
+  <a href="https://pypi.org/project/logsentry/"><img src="https://img.shields.io/pypi/v/logsentry?style=flat-square&amp;label=PyPI&amp;labelColor=24292f&amp;color=0e7490" alt="Latest LogSentry version on PyPI"></a>
+  <a href="#installation"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fpypi.org%2Fpypi%2Flogsentry%2Fjson&amp;query=%24.info.requires_python&amp;style=flat-square&amp;label=Python&amp;labelColor=24292f&amp;color=0e7490" alt="Python version required by the latest PyPI release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-0e7490?style=flat-square&amp;labelColor=24292f" alt="GPLv3 license"></a>
 </p>
 
@@ -34,9 +35,7 @@ LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 addre
 
 Requires **Python 3.9+** and [pipx](https://pipx.pypa.io/).
 
-**Install from PyPI** once the [LogSentry project page](https://pypi.org/project/logsentry/)
-lists release 1.6.1 and links back to this repository. Until then, use the
-GitHub wheel below.
+Install LogSentry from [PyPI](https://pypi.org/project/logsentry/):
 
 ```bash
 pipx install logsentry
