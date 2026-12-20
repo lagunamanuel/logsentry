@@ -18,6 +18,10 @@ pipx install logsentry
 logsentry --help
 ```
 
+To update an existing PyPI installation, run `pipx upgrade logsentry`.
+For a specific release, you can also download its wheel from
+[GitHub Releases](https://github.com/lagunamanuel/logsentry/releases).
+
 ## Analyze a log locally
 
 ```bash

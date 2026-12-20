@@ -32,7 +32,26 @@ LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 addre
 
 ## Installation
 
-Requires **Python 3.9+**. For the released CLI, install [pipx](https://pipx.pypa.io/), download the wheel from [GitHub Releases](https://github.com/lagunamanuel/logsentry/releases/latest), then run:
+Requires **Python 3.9+** and [pipx](https://pipx.pypa.io/).
+
+**Install from PyPI** once the [LogSentry project page](https://pypi.org/project/logsentry/)
+lists release 1.6.1 and links back to this repository. Until then, use the
+GitHub wheel below.
+
+```bash
+pipx install logsentry
+logsentry --help
+```
+
+To update an installation from PyPI:
+
+```bash
+pipx upgrade logsentry
+```
+
+**Install from GitHub Releases.** Download the `.whl` file from
+[the latest release](https://github.com/lagunamanuel/logsentry/releases/latest)
+and run the following from the download directory:
 
 ```bash
 # Replace VERSION with the version in the downloaded filename.
@@ -40,7 +59,8 @@ pipx install ./logsentry-VERSION-py3-none-any.whl
 logsentry --help
 ```
 
-The development branch may include features not yet available in the latest release.
+To replace a previous wheel installation, download the new wheel and run
+`pipx install --force ./logsentry-VERSION-py3-none-any.whl` with its actual filename.
 
 **CLI change in 1.4.1:** analysis is local by default. Request enrichment with `--vt` or `--vt-premium`; the former `--no-vt` and `--premium` options have been removed.
 
@@ -498,9 +518,12 @@ Tests mock HTTP requests: no API key, network access or VT quota is needed.
 <details>
 <summary>Continuous integration and packaging</summary>
 
-GitHub Actions runs tests on Python **3.9 and 3.14** for pushes and pull requests targeting `main` or `develop`. After tests pass, it builds the source distribution and wheel, installs the wheel in a clean Python 3.9 environment, and checks the installed CLI and CSV outside the repository.
+GitHub Actions runs tests on Python **3.9 and 3.14** for pushes and pull requests targeting `main` or `develop`. It builds the source distribution and wheel on Python 3.14 and checks their metadata, license and PyPI description. It then installs the wheel in a clean Python 3.9 environment and verifies the CLI and matching CSV and JSON evidence outside the repository.
 
-Distribution artifacts are retained for seven days. Release publication is manual.
+Distribution artifacts are retained for seven days. The manually triggered
+release workflow checks the version tag, runs CI and publishes the same
+artifacts to TestPyPI and then PyPI using Trusted Publishing. The `pypi`
+environment must have a required reviewer to pause for production approval.
 
 </details>
 
