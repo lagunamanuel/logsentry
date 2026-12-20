@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,42 @@ version = "1.6.0"
 description = "Lightweight CLI for local SSH authentication log analysis with optional VirusTotal enrichment"
 readme = "README.md"
 requires-python = ">=3.9"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [
+    { name = "lagunamanuel" },
+]
+keywords = [
+    "ssh",
+    "cybersecurity",
+    "log-analysis",
+    "authentication",
+    "incident-response",
+    "virustotal",
+    "forensics",
+    "security",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Information Technology",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security",
+    "Topic :: System :: Logging",
+    "Topic :: System :: Systems Administration",
+    "Topic :: Utilities",
+]
 dependencies = ["requests"]
+
+[project.urls]
+Homepage = "https://github.com/lagunamanuel/logsentry"
+Repository = "https://github.com/lagunamanuel/logsentry"
+Documentation = "https://github.com/lagunamanuel/logsentry#readme"
+Issues = "https://github.com/lagunamanuel/logsentry/issues"
+Changelog = "https://github.com/lagunamanuel/logsentry/releases"
 
 [project.scripts]
 logsentry = "logsentry.main:main"
