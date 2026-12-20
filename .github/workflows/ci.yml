@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   push:
     branches: [main, develop]
   pull_request:
@@ -52,13 +53,23 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.9"
+          python-version: "3.14"
 
-      - name: Install build tool
-        run: python -m pip install build
+      - name: Install build and validation tools
+        run: python -m pip install build twine 'readme-renderer[md]'
 
       - name: Build sdist and wheel
         run: python -m build
+
+      - name: Validate distribution metadata and PyPI description
+        run: |
+          python -m twine check --strict dist/*.whl dist/*.tar.gz
+          python .github/scripts/check_distributions.py
+
+      - name: Set up minimum supported Python for the installed CLI
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.9"
 
       - name: Install wheel in a clean environment
         run: |
@@ -69,6 +80,7 @@ jobs:
         shell: bash
         run: |
           work_dir=$(mktemp -d "$RUNNER_TEMP/logsentry-smoke-XXXXXX")
+          cp examples/auth.log "$work_dir/auth.log"
           cd "$work_dir"
           for attempt in {1..5}; do
             printf '%s\n' \
@@ -81,6 +93,8 @@ jobs:
           "$RUNNER_TEMP/smoke-env/bin/logsentry" --help
           "$RUNNER_TEMP/smoke-env/bin/logsentry" \
             -l test.log --local-first -o results.csv
+          "$RUNNER_TEMP/smoke-env/bin/logsentry" \
+            -l auth.log -e -o attempts.csv -o report.json
 
           "$RUNNER_TEMP/smoke-env/bin/python" -I -c '
           import csv
@@ -108,6 +122,23 @@ jobs:
               "window_attempts", "window_users",
           ):
               assert row[field] == "", (field, row[field])
+
+          with open("report.json", encoding="utf-8") as file:
+              report = json.load(file)
+          assert report["schema_version"] == 1
+          assert report["analysis"]["virustotal_enabled"] is False
+          results = report["results"]
+          assert [(r["ip"], r["total_attempts"]) for r in results] == [
+              ("192.0.2.42", 7), ("2001:db8::7", 5),
+          ]
+          with open("attempts.csv", encoding="utf-8", newline="") as file:
+              attempts = list(csv.DictReader(file))
+          assert len(attempts) == 10
+          assert attempts[5]["source_line_numbers"] == "2;3"
+          assert [(row["ip"], row["source_text"]) for row in attempts] == [
+              (r["ip"], "\n".join(s["text"] for s in attempt["sources"]))
+              for r in results for attempt in r["evidence"]["attempts"]
+          ]
           '
 
       - name: Upload distribution artifacts

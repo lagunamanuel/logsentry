@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="LogSentry analyzing an SSH log: failed attempts, targeted users, dates and a VirusTotal result"></a>
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="Local scan of examples/auth.log showing seven failures from 192.0.2.42 and five from 2001:db8::7"></a>
 </p>
 
 LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 address and shows the context for each IP that meets your threshold. Use it entirely offline, or enrich selected public IPs with VirusTotal. It does not confirm attacks or compromise.
@@ -32,7 +32,26 @@ LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 addre
 
 ## Installation
 
-Requires **Python 3.9+**. For the released CLI, install [pipx](https://pipx.pypa.io/), download the wheel from [GitHub Releases](https://github.com/lagunamanuel/logsentry/releases/latest), then run:
+Requires **Python 3.9+** and [pipx](https://pipx.pypa.io/).
+
+**Install from PyPI** once the [LogSentry project page](https://pypi.org/project/logsentry/)
+lists release 1.6.1 and links back to this repository. Until then, use the
+GitHub wheel below.
+
+```bash
+pipx install logsentry
+logsentry --help
+```
+
+To update an installation from PyPI:
+
+```bash
+pipx upgrade logsentry
+```
+
+**Install from GitHub Releases.** Download the `.whl` file from
+[the latest release](https://github.com/lagunamanuel/logsentry/releases/latest)
+and run the following from the download directory:
 
 ```bash
 # Replace VERSION with the version in the downloaded filename.
@@ -40,7 +59,8 @@ pipx install ./logsentry-VERSION-py3-none-any.whl
 logsentry --help
 ```
 
-The development branch may include features not yet available in the latest release.
+To replace a previous wheel installation, download the new wheel and run
+`pipx install --force ./logsentry-VERSION-py3-none-any.whl` with its actual filename.
 
 **CLI change in 1.4.1:** analysis is local by default. Request enrichment with `--vt` or `--vt-premium`; the former `--no-vt` and `--premium` options have been removed.
 
@@ -61,6 +81,19 @@ For an editable development environment and tests, see [Development](#developmen
 </details>
 
 ## Quick start
+
+**Reproduce the screenshot** with the [synthetic SSH log](examples/auth.log).
+From a checkout, run `logsentry -l examples/auth.log`. If you installed
+the CLI separately, download just the sample into a fresh directory:
+
+```bash
+curl -fsSLo logsentry-demo.log https://raw.githubusercontent.com/lagunamanuel/logsentry/main/examples/auth.log
+logsentry -l logsentry-demo.log
+```
+
+You should see **two IPs**. Add `-w 60` and only `192.0.2.42` qualifies:
+the five IPv6 failures are spread over nearly three minutes.
+[Follow the walkthrough](examples/README.md) to trace a correlated attempt and export the evidence.
 
 **Local analysis — no API key or external requests:**
 
@@ -116,7 +149,7 @@ Click either panel to enlarge. These are consecutive excerpts from the [same exe
 `--local-first` changes presentation, not detection, lookup order or rate limits. Without an explicit VT mode it has no effect and does not enable external requests.
 
 <details>
-<summary>View a complete sequential execution</summary>
+<summary>View sequential analysis and lookup results</summary>
 
 ![Sequential execution with context and VirusTotal inside each IP box](docs/screenshots/scan.png)
 
@@ -241,8 +274,14 @@ lookups for every destination.
 
 ```bash
 # Save structured results and a CSV from the same activity window.
-logsentry -l auth.log -w 60 -e -o report.json -o attempts.csv
+logsentry -l examples/auth.log -w 60 -e -o attempts.csv -o report.json
+```
 
+<p align="center">
+  <a href="docs/screenshots/dual-export.png"><img src="docs/screenshots/dual-export.png" width="700" alt="One scan saves attempts.csv and report.json and displays the size of each file"></a>
+</p>
+
+```bash
 # Export one summary row per completed IP.
 logsentry -l auth.log --vt --local-first -o results.csv
 
@@ -457,7 +496,9 @@ Window detection handles out-of-order entries and includes the boundary: five ev
 
 </details>
 
-Screenshots use the public [Loghub OpenSSH sample](https://github.com/logpai/loghub/tree/master/OpenSSH). The displayed syslog year is assumed, not recovered from the original events. VirusTotal counts reflect the time of capture.
+The overview and dual export use the [synthetic sample](examples/auth.log).
+The enrichment and evidence screenshots use the public [Loghub OpenSSH sample](https://github.com/logpai/loghub/tree/master/OpenSSH).
+Their syslog year is assumed. VirusTotal counts reflect the time of capture.
 
 ## Development
 
@@ -477,9 +518,12 @@ Tests mock HTTP requests: no API key, network access or VT quota is needed.
 <details>
 <summary>Continuous integration and packaging</summary>
 
-GitHub Actions runs tests on Python **3.9 and 3.14** for pushes and pull requests targeting `main` or `develop`. After tests pass, it builds the source distribution and wheel, installs the wheel in a clean Python 3.9 environment, and checks the installed CLI and CSV outside the repository.
+GitHub Actions runs tests on Python **3.9 and 3.14** for pushes and pull requests targeting `main` or `develop`. It builds the source distribution and wheel on Python 3.14 and checks their metadata, license and PyPI description. It then installs the wheel in a clean Python 3.9 environment and verifies the CLI and matching CSV and JSON evidence outside the repository.
 
-Distribution artifacts are retained for seven days. Release publication is manual.
+Distribution artifacts are retained for seven days. The manually triggered
+release workflow checks the version tag, runs CI and publishes the same
+artifacts to TestPyPI and then PyPI using Trusted Publishing. The `pypi`
+environment must have a required reviewer to pause for production approval.
 
 </details>
 
