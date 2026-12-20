@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="LogSentry analyzing an SSH log: failed attempts, targeted users, dates and a VirusTotal result"></a>
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="700" alt="Local scan of examples/auth.log showing seven failures from 192.0.2.42 and five from 2001:db8::7"></a>
 </p>
 
 LogSentry groups failed SSH authentication attempts by source IPv4 or IPv6 address and shows the context for each IP that meets your threshold. Use it entirely offline, or enrich selected public IPs with VirusTotal. It does not confirm attacks or compromise.
@@ -61,6 +61,19 @@ For an editable development environment and tests, see [Development](#developmen
 </details>
 
 ## Quick start
+
+**Reproduce the screenshot** with the [synthetic SSH log](examples/auth.log).
+From a checkout, run `logsentry -l examples/auth.log`. If you installed
+the CLI separately, download just the sample into a fresh directory:
+
+```bash
+curl -fsSLo logsentry-demo.log https://raw.githubusercontent.com/lagunamanuel/logsentry/main/examples/auth.log
+logsentry -l logsentry-demo.log
+```
+
+You should see **two IPs**. Add `-w 60` and only `192.0.2.42` qualifies:
+the five IPv6 failures are spread over nearly three minutes.
+[Follow the walkthrough](examples/README.md) to trace a correlated attempt and export the evidence.
 
 **Local analysis — no API key or external requests:**
 
@@ -116,7 +129,7 @@ Click either panel to enlarge. These are consecutive excerpts from the [same exe
 `--local-first` changes presentation, not detection, lookup order or rate limits. Without an explicit VT mode it has no effect and does not enable external requests.
 
 <details>
-<summary>View a complete sequential execution</summary>
+<summary>View sequential analysis and lookup results</summary>
 
 ![Sequential execution with context and VirusTotal inside each IP box](docs/screenshots/scan.png)
 
@@ -241,8 +254,14 @@ lookups for every destination.
 
 ```bash
 # Save structured results and a CSV from the same activity window.
-logsentry -l auth.log -w 60 -e -o report.json -o attempts.csv
+logsentry -l examples/auth.log -w 60 -e -o attempts.csv -o report.json
+```
 
+<p align="center">
+  <a href="docs/screenshots/dual-export.png"><img src="docs/screenshots/dual-export.png" width="700" alt="One scan saves attempts.csv and report.json and displays the size of each file"></a>
+</p>
+
+```bash
 # Export one summary row per completed IP.
 logsentry -l auth.log --vt --local-first -o results.csv
 
@@ -457,7 +476,9 @@ Window detection handles out-of-order entries and includes the boundary: five ev
 
 </details>
 
-Screenshots use the public [Loghub OpenSSH sample](https://github.com/logpai/loghub/tree/master/OpenSSH). The displayed syslog year is assumed, not recovered from the original events. VirusTotal counts reflect the time of capture.
+The overview and dual export use the [synthetic sample](examples/auth.log).
+The enrichment and evidence screenshots use the public [Loghub OpenSSH sample](https://github.com/logpai/loghub/tree/master/OpenSSH).
+Their syslog year is assumed. VirusTotal counts reflect the time of capture.
 
 ## Development
 
