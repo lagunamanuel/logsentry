@@ -1,11 +1,12 @@
 # Try LogSentry on a synthetic SSH log
 
-Run these commands from the repository root with LogSentry installed.
+With LogSentry 1.6.2 or later, run these commands from any directory.
+From a source checkout, you can also replace `--demo` with `-l examples/auth.log`.
 The [sample](auth.log) uses fictional accounts, documentation addresses
 and a private address. No API key or access to system logs is needed.
 
 ```bash
-logsentry -l examples/auth.log
+logsentry --demo
 ```
 
 | Source | Counted failures | Why |
@@ -17,7 +18,7 @@ logsentry -l examples/auth.log
 The two `Accepted` entries do not add to the failure counts.
 
 ```bash
-logsentry -l examples/auth.log --ip 2001:db8::7 -e
+logsentry --demo --ip 2001:db8::7 -e
 ```
 
 Look at the first attempt: it retains both original lines. Now add a
@@ -25,7 +26,7 @@ Look at the first attempt: it retains both original lines. Now add a
 Use fresh filenames if you already have files with these names.
 
 ```bash
-logsentry -l examples/auth.log -w 60 -e -o attempts.csv -o report.json
+logsentry --demo -w 60 -e -o attempts.csv -o report.json
 ```
 
 Only `192.0.2.42` qualifies. Its seven failures span exactly 60 seconds,

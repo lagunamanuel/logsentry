@@ -15,8 +15,13 @@ Requires Python 3.9 or newer. Install the CLI with [pipx](https://pipx.pypa.io/)
 
 ```bash
 pipx install logsentry
-logsentry --help
+logsentry --demo
 ```
+
+The bundled demo runs offline and shows seven failures from one IPv4
+address and five from one IPv6 address. Try `logsentry --demo -w 60 -e`
+to inspect the busiest qualifying minute. The demo rejects both VirusTotal modes.
+Use `logsentry --help` for options or `man logsentry` on systems with manual pages.
 
 To update an existing PyPI installation, run `pipx upgrade logsentry`.
 For a specific release, you can also download its wheel from

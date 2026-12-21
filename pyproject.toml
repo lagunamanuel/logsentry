@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "logsentry"
-version = "1.6.1"
+version = "1.6.2"
 description = "Lightweight CLI for local SSH authentication log analysis with optional VirusTotal enrichment"
 readme = "README-PyPI.md"
 requires-python = ">=3.9"
@@ -50,3 +50,7 @@ logsentry = "logsentry.main:main"
 
 [tool.setuptools]
 packages = ["logsentry"]
+
+[tool.setuptools.data-files]
+"share/man/man1" = ["docs/logsentry.1"]
+"share/logsentry/examples" = ["examples/auth.log"]
