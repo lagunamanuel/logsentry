@@ -1,5 +1,5 @@
-logsentry (1.6.1-1) UNRELEASED; urgency=medium
+logsentry (1.6.2-1) unstable; urgency=medium
 
   * Initial Debian packaging.
 
- -- Manuel Laguna Martinez <lagunamanuel8@gmail.com>  Mon, 21 Dec 2026 18:00:00 +0100
+ -- Manuel Laguna Martinez <lagunamanuel8@gmail.com>  Mon, 21 Dec 2026 18:15:31 +0100
