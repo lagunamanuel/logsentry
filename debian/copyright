@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: LogSentry
 Upstream-Contact: Manuel Laguna Martinez <lagunamanuel8@gmail.com>
-Source: https://github.com/lagunamanuel/logsentry
+Source: https://pypi.org/project/logsentry/#files
 
 Files: *
 Copyright: 2026 Manuel Laguna Martinez
