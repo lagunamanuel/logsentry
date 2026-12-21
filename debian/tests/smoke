@@ -1,0 +1,36 @@
+#!/usr/bin/python3 -I
+"""Exercise the installed Debian package without importing the source tree."""
+
+import csv
+import json
+import os
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+with TemporaryDirectory(dir=os.environ.get("AUTOPKGTEST_TMP")) as directory:
+    os.chdir(directory)
+    os.environ["PATH"] = "/usr/bin:/bin"
+    os.environ.pop("PYTHONPATH", None)
+    os.environ.pop("VT_API_KEY", None)
+    subprocess.run(["man", "-P", "cat", "1", "logsentry"],
+                   stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(
+        ["logsentry", "--demo", "-e", "-o", "attempts.csv", "-o", "report.json"],
+        check=True,
+    )
+    report = json.loads(Path("report.json").read_text(encoding="utf-8"))
+    assert report["analysis"]["virustotal_enabled"] is False
+    results = report["results"]
+    assert [(r["ip"], r["total_attempts"]) for r in results] == [
+        ("192.0.2.42", 7), ("2001:db8::7", 5),
+    ]
+    with open("attempts.csv", encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 10
+    assert rows[5]["source_line_numbers"] == "2;3"
+    assert [(row["ip"], row["source_text"]) for row in rows] == [
+        (result["ip"], "\n".join(line["text"] for line in attempt["sources"]))
+        for result in results for attempt in result["evidence"]["attempts"]
+    ]
