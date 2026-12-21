@@ -27,7 +27,11 @@
 
 LogSentry is a lightweight command-line tool for system administrators, incident responders and forensic analysts investigating failed SSH logins.
 
-It groups failures by IPv4 or IPv6 address, shows which accounts were targeted and lets you trace counted attempts back to the original log lines. Analysis runs locally by default. You can optionally check selected public IPs with VirusTotal.
+**One SSH attempt can produce two log lines.** A search with `grep` may find both `Invalid user` and `Failed password` for the same attempt. LogSentry counts matching pairs once and can show both original lines so you can verify the count.
+
+LogSentry fills the gap between one-off shell pipelines and full log analysis platforms. With a single command, you can group failures by IPv4 or IPv6 address, see which accounts were targeted and find the busiest time window for each IP. You can run it directly on a collected file without writing a custom script or indexing the log.
+
+Analysis runs locally by default. You can optionally check selected public IPs with VirusTotal.
 
 ## Use cases
 
