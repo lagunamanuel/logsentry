@@ -1,0 +1,34 @@
+Source: logsentry
+Section: admin
+Priority: optional
+Maintainer: Manuel Laguna Martinez <lagunamanuel8@gmail.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-python,
+ pybuild-plugin-pyproject,
+ python3-all,
+ python3-pytest <!nocheck>,
+ python3-requests <!nocheck>,
+ python3-setuptools (>= 77.0.3),
+Standards-Version: 4.7.4
+Homepage: https://github.com/lagunamanuel/logsentry
+Vcs-Git: https://github.com/lagunamanuel/logsentry.git
+Vcs-Browser: https://github.com/lagunamanuel/logsentry
+Rules-Requires-Root: no
+
+Package: logsentry
+Architecture: all
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-requests,
+Description: command-line tool for SSH authentication log analysis
+ LogSentry analyzes failed SSH authentication attempts from Linux
+ authentication logs. It groups attempts by IPv4 or IPv6 address
+ and identifies targeted accounts and periods of concentrated activity.
+ .
+ It supports configurable thresholds and time windows, traceable
+ evidence from original log lines, and CSV and JSON exports.
+ .
+ Analysis runs locally by default. Optional VirusTotal enrichment
+ provides additional context for public IP addresses.
