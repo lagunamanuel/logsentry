@@ -1,0 +1,133 @@
+.TH LOGSENTRY 1 "2026-12-21" "LogSentry" "User Commands"
+.SH NAME
+logsentry \- analyze failed SSH authentication attempts in a local log
+.SH SYNOPSIS
+.nh
+.ad l
+.B logsentry
+.BI \-l " FILE"
+.RB [ \-t " N" ]
+.RB [ \-w " SECONDS" ]
+.RB [ \-\-ip " IP" ]...
+.RB [ \-\-vt " | " \-\-vt\-premium ]
+.RB [ \-\-local\-first ]
+.RB [ \-e " | " \-\-evidence\-all ]
+.RB [ \-o " FILE" ]...
+.ad b
+.hy
+.SH DESCRIPTION
+.B logsentry
+reads one UTF-8 log file and groups failed SSH logins by source IP address.
+It reports the number of attempts, targeted accounts and available timestamps
+for each address that meets the threshold.
+Analysis runs locally unless a VirusTotal option is given.
+.PP
+Matching \(lqInvalid user\(rq and \(lqFailed password\(rq records count as
+one attempt at the time of the password failure.
+When evidence is requested, both original lines are retained.
+.SH OPTIONS
+.TP
+.BR \-l " FILE, " \-\-log " FILE"
+Read the specified log file.
+Standard input and compressed logs are unsupported.
+.TP
+.BR \-t " N, " \-\-threshold " N"
+Require at least N failed attempts per address (default: 5).
+N must be a positive integer.
+.TP
+.BR \-w " SECONDS, " \-\-window " SECONDS"
+Require the threshold within a positive number of seconds.
+Both endpoints count.
+The busiest interval is shown alongside the whole-file totals;
+ties favor the earliest interval.
+Attempts without timestamps count only toward whole-file totals.
+.TP
+.BR \-\-ip " IP"
+Limit results to this IPv4 or IPv6 address.
+Repeat to select more addresses.
+IPv4-mapped IPv6 addresses are grouped with their IPv4 equivalents.
+The threshold and window still apply.
+.TP
+.BR \-e ", " \-\-evidence
+Show up to five counted attempts per address in file order,
+including line numbers and source text.
+With a window, select attempts from the busiest interval only.
+.TP
+.B \-\-evidence\-all
+Include every counted attempt in the same scope.
+Takes precedence over
+.BR \-e .
+.TP
+.BR \-o " FILE, " \-\-output " FILE"
+Export completed results to JSON if the filename ends in
+.B .json
+(case insensitive), or CSV otherwise.
+Repeat with distinct paths to write multiple reports in one scan.
+Every report includes any requested evidence.
+CSV contains one row per address, or one row per attempt with evidence.
+Existing files are overwritten when results are written.
+If no results are completed, output files are left untouched.
+.TP
+.B \-\-vt
+Look up eligible public IP addresses on VirusTotal with rate-limit delays.
+Non-public addresses, usernames and log lines stay local.
+.TP
+.B \-\-vt\-premium
+Use VirusTotal without the delays.
+Requires sufficient API quota and cannot be combined with
+.BR \-\-vt .
+.TP
+.B \-\-local\-first
+Display all local results before starting VirusTotal lookups.
+This option alone does not enable lookups.
+.TP
+.BR \-h ", " \-\-help
+Show help and exit.
+.SH ENVIRONMENT
+.TP
+.B VT_API_KEY
+API key required by both VirusTotal modes.
+Setting this variable alone does not enable network requests.
+.SH EXAMPLES
+Review all addresses with at least five failed attempts:
+.PP
+.EX
+logsentry \-l auth.log
+.EE
+.PP
+Examine one address and its busiest 60-second interval:
+.PP
+.EX
+logsentry \-l auth.log \-\-ip 192.0.2.42 \-t 5 \-w 60 \-e
+.EE
+.PP
+Export all qualifying attempts in both formats:
+.PP
+.EX
+logsentry \-l auth.log \-\-evidence\-all \-o attempts.csv \-o report.json
+.EE
+.SH EXIT STATUS
+.TP
+.B 0
+Analysis completed, including when no address met the threshold, or help was shown.
+A failed VirusTotal lookup alone does not cause a nonzero exit.
+.TP
+.B 1
+The log could not be read or an export failed.
+.TP
+.B 2
+Invalid arguments, missing API key for a requested lookup mode,
+or incompatible timestamps in window mode.
+.TP
+.B 130
+Interrupted during result processing.
+Only completed results are exported if output was requested.
+.SH NOTES
+For syslog timestamps without a year, LogSentry assumes the current year
+and warns the user. It does not infer a year rollover or time zone.
+.PP
+Evidence collection can use extra memory even with the five-attempt limit.
+Review reports for sensitive log paths, usernames and original text before sharing.
+Failed attempts and IP reputation alone do not establish compromise.
+.SH SEE ALSO
+.BR sshd (8)
