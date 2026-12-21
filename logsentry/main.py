@@ -107,7 +107,7 @@ def main() -> None:
         else 0
     )
     display.start_analysis(
-        args.log,
+        "Demo (synthetic SSH log)" if args.demo else args.log,
         args.threshold,
         args.window,
         vt_enabled,

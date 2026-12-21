@@ -5,6 +5,7 @@ Command-line arguments, validation and help presentation.
 import argparse
 import os
 import sys
+from pathlib import Path
 from typing import Optional
 from logsentry.branding import render_banner
 from logsentry.parser import normalize_ip
@@ -94,6 +95,28 @@ class LogSentryArgumentParser(argparse.ArgumentParser):
         super().exit(status, message)
 
 
+def demo_log_path() -> str:
+    """
+    Return the synthetic SSH log path for development or installation.
+
+    Returns:
+        str: Path to the bundled demonstration log.
+    """
+    project_root = Path(__file__).resolve().parent.parent
+
+    if (project_root / "pyproject.toml").is_file():
+        return str(project_root / "examples" / "auth.log")
+
+    return str(
+        Path(sys.prefix)
+        / "share"
+        / "doc"
+        / "logsentry"
+        / "examples"
+        / "auth.log"
+    )
+
+
 def build_parser() -> LogSentryArgumentParser:
     """
     Builds the command-line parser without reading arguments or log files.
@@ -109,6 +132,7 @@ def build_parser() -> LogSentryArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "EXAMPLES\n"
+            "  logsentry --demo\n"
             "  logsentry -l auth.log\n"
             "  logsentry -l auth.log -t 5 -w 300 -o results.csv\n"
             "  logsentry -l auth.log --vt --local-first -o results.csv\n"
@@ -127,11 +151,16 @@ def build_parser() -> LogSentryArgumentParser:
         parser.color = False
 
     detection = parser.add_argument_group("INPUT AND DETECTION")
-    detection.add_argument(
+    source = detection.add_mutually_exclusive_group(required=True)
+    source.add_argument(
         "-l", "--log",
-        required=True,
         metavar="LOG",
         help="Path to the log file to analyze",
+    )
+    source.add_argument(
+        "--demo",
+        action="store_true",
+        help="Analyze the bundled synthetic SSH log offline",
     )
     detection.add_argument(
         "-t", "--threshold",
@@ -232,6 +261,15 @@ def validate_args(
     Raises:
         SystemExit: With status 2 when validation fails.
     """
+    if args.demo:
+        if args.vt_mode is not None:
+            parser.exit(
+                2,
+                "[ERROR] VirusTotal is not compatible with --demo\n",
+            )
+
+        args.log = demo_log_path()
+
     if args.window is not None and args.window <= 0:
         parser.exit(
             2,
