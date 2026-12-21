@@ -14,7 +14,7 @@ description = Path(project["readme"]).read_text(encoding="utf-8").strip()
 license_text = Path("LICENSE").read_bytes()
 data_files = {
     "docs/logsentry.1": "share/man/man1/logsentry.1",
-    "examples/auth.log": "share/doc/logsentry/examples/auth.log",
+    "examples/auth.log": "share/logsentry/examples/auth.log",
 }
 dist = Path("dist")
 wheel, = dist.glob("*.whl")

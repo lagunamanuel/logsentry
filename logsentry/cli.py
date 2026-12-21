@@ -110,7 +110,6 @@ def demo_log_path() -> str:
     return str(
         Path(sys.prefix)
         / "share"
-        / "doc"
         / "logsentry"
         / "examples"
         / "auth.log"

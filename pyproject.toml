@@ -53,4 +53,4 @@ packages = ["logsentry"]
 
 [tool.setuptools.data-files]
 "share/man/man1" = ["docs/logsentry.1"]
-"share/doc/logsentry/examples" = ["examples/auth.log"]
+"share/logsentry/examples" = ["examples/auth.log"]
