@@ -40,9 +40,10 @@ It groups failures by IPv4 or IPv6 address, shows which accounts were targeted a
 
 ## Installation
 
-Requires **Python 3.9+** and [pipx](https://pipx.pypa.io/).
+### PyPI (recommended)
 
-Install LogSentry from [PyPI](https://pypi.org/project/logsentry/):
+Install LogSentry from [PyPI](https://pypi.org/project/logsentry/) with
+[pipx](https://pipx.pypa.io/) and **Python 3.9+**:
 
 ```bash
 pipx install logsentry
@@ -55,7 +56,27 @@ To update an installation from PyPI:
 pipx upgrade logsentry
 ```
 
-**Install from GitHub Releases.** Download the `.whl` file from
+### Debian package
+
+Starting with **1.6.2**, download the `.deb` from
+[GitHub Releases](https://github.com/lagunamanuel/logsentry/releases).
+From the download directory, use the actual filename:
+
+```bash
+sudo apt install ./logsentry_1.6.2-1_all.deb
+```
+
+APT installs the dependencies. This is a standalone package distributed
+by the project. To upgrade, install the newer `.deb` the same way.
+To uninstall, run `sudo apt remove logsentry`.
+
+Choose one installation method so an older executable on your `PATH`
+does not take precedence. `command -v logsentry` shows which one will run.
+
+<details>
+<summary>Install a wheel from GitHub Releases</summary>
+
+Download the `.whl` file from
 [the latest release](https://github.com/lagunamanuel/logsentry/releases/latest)
 and run the following from the download directory:
 
@@ -68,7 +89,7 @@ logsentry --help
 To replace a previous wheel installation, download the new wheel and run
 `pipx install --force ./logsentry-VERSION-py3-none-any.whl` with its actual filename.
 
-**CLI change in 1.4.1:** analysis is local by default. Request enrichment with `--vt` or `--vt-premium`; the former `--no-vt` and `--premium` options have been removed.
+</details>
 
 <details>
 <summary>Install from source instead</summary>
@@ -88,18 +109,25 @@ For an editable development environment and tests, see [Development](#developmen
 
 ## Quick start
 
-**Reproduce the screenshot** with the [synthetic SSH log](examples/auth.log).
-From a checkout, run `logsentry -l examples/auth.log`. If you installed
-the CLI separately, download just the sample into a fresh directory:
+**Try it offline.** LogSentry 1.6.2 and later include a [synthetic SSH log](examples/auth.log).
+You can explore it without an SSH server, system log permissions or an API key:
 
 ```bash
-curl -fsSLo logsentry-demo.log https://raw.githubusercontent.com/lagunamanuel/logsentry/main/examples/auth.log
-logsentry -l logsentry-demo.log
+logsentry --demo
+logsentry --demo -w 60 -e
 ```
 
-You should see **two IPs**. Add `-w 60` and only `192.0.2.42` qualifies:
-the five IPv6 failures are spread over nearly three minutes.
+The first command shows the **two IPs** in the overview screenshot.
+Only `192.0.2.42` qualifies in the second scan: its seven failures span
+exactly 60 seconds. The five IPv6 failures span nearly three minutes.
 [Follow the walkthrough](examples/README.md) to trace a correlated attempt and export the evidence.
+
+Use `logsentry --help` for a summary or `man logsentry` for the full manual
+on systems with a manual viewer. Minimal images may omit manual pages.
+For your own file, replace `--demo` with `-l PATH`.
+
+**Upgrading from 1.4.0 or earlier?** Since 1.4.1, analysis is local by
+default. Omit `--no-vt` and replace `--premium` with `--vt-premium`.
 
 **Local analysis — no API key or external requests:**
 
@@ -264,7 +292,8 @@ with `-e`, or all attempts in scope with `--evidence-all`.
 
 | Option | Meaning |
 | --- | --- |
-| `-l`, `--log LOG` | Required UTF-8 SSH authentication log |
+| `-l`, `--log LOG` | Read a UTF-8 SSH authentication log. Choose this or `--demo` |
+| `--demo` | Analyze the bundled sample offline. Incompatible with `--vt` and `--vt-premium` |
 | `-t`, `--threshold N` | Positive failed-attempt threshold; default `5` |
 | `-w`, `--window SECONDS` | Positive window duration; disabled by default |
 | `--ip IP` | Select an IPv4 or IPv6 address; repeat to select multiple IPs |
@@ -290,7 +319,7 @@ lookups for every destination.
 
 ```bash
 # Save structured results and a CSV from the same activity window.
-logsentry -l examples/auth.log -w 60 -e -o attempts.csv -o report.json
+logsentry --demo -w 60 -e -o attempts.csv -o report.json
 ```
 
 <p align="center">
@@ -513,7 +542,9 @@ Window detection handles out-of-order entries and includes the boundary: five ev
 
 </details>
 
-The overview and dual export use the [synthetic sample](examples/auth.log).
+The overview and dual export show a checkout using `-l examples/auth.log`.
+`--demo` reads the same [synthetic sample](examples/auth.log) and labels it
+as a demo. Export sizes can vary with the installed log path.
 The enrichment and evidence screenshots use the public [Loghub OpenSSH sample](https://github.com/logpai/loghub/tree/master/OpenSSH).
 Their syslog year is assumed. VirusTotal counts reflect the time of capture.
 
@@ -537,9 +568,15 @@ Tests mock HTTP requests: no API key, network access or VT quota is needed.
 
 GitHub Actions runs tests on Python **3.9 and 3.14** for pushes and pull requests targeting `main` or `develop`. It builds the source distribution and wheel on Python 3.14 and checks their metadata, license and PyPI description. It then installs the wheel in a clean Python 3.9 environment and verifies the CLI and matching CSV and JSON evidence outside the repository.
 
-Distribution artifacts are retained for seven days. The manually triggered
-release workflow checks the version tag, runs CI and publishes the same
-artifacts to TestPyPI and then PyPI using Trusted Publishing. The `pypi`
+CI also builds a Debian package on Debian 13, runs Lintian and autopkgtest,
+and installs the same `.deb` in Debian 13, Ubuntu 24.04, Ubuntu 26.04 and
+Kali Rolling containers. Each installation runs the demo without network access
+as an unprivileged user, checks the manual and exports, then tests package removal.
+
+Python and Debian artifacts are retained separately for seven days.
+The manually triggered release workflow checks the version tag, runs CI and
+publishes the same wheel and source distribution to TestPyPI and then PyPI
+using Trusted Publishing. The `pypi`
 environment must have a required reviewer to pause for production approval.
 
 </details>

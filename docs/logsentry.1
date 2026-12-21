@@ -5,7 +5,7 @@ logsentry \- analyze failed SSH authentication attempts in a local log
 .nh
 .ad l
 .B logsentry
-.BI \-l " FILE"
+.RB ( \-l " FILE | " \-\-demo )
 .RB [ \-t " N" ]
 .RB [ \-w " SECONDS" ]
 .RB [ \-\-ip " IP" ]...
@@ -30,6 +30,15 @@ When evidence is requested, both original lines are retained.
 .BR \-l " FILE, " \-\-log " FILE"
 Read the specified log file.
 Standard input and compressed logs are unsupported.
+.TP
+.B \-\-demo
+Analyze the bundled synthetic SSH log offline instead of specifying a file.
+Filters, time windows, evidence and exports work as for a local log.
+Cannot be combined with
+.BR \-l ,
+.B \-\-vt
+or
+.BR \-\-vt\-premium .
 .TP
 .BR \-t " N, " \-\-threshold " N"
 Require at least N failed attempts per address (default: 5).
@@ -89,6 +98,13 @@ Show help and exit.
 API key required by both VirusTotal modes.
 Setting this variable alone does not enable network requests.
 .SH EXAMPLES
+Try the bundled log and inspect a 60-second window:
+.PP
+.EX
+logsentry \-\-demo
+logsentry \-\-demo \-w 60 \-e
+.EE
+.PP
 Review all addresses with at least five failed attempts:
 .PP
 .EX
