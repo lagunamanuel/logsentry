@@ -538,6 +538,8 @@ Undated attempts contribute to global totals, not dates or windows. Mixed timezo
 <details>
 <summary>Counting, correlation and timestamps</summary>
 
+LogSentry recognizes both `sshd[PID]` and `sshd-session[PID]` when correlating SSH log entries.
+
 An `Invalid user` entry and a matching `Failed password for invalid user` entry count as one attempt when host, SSH PID, username and normalized IP match, the timestamps are at most five seconds apart, and neither connection closure nor conflicting ports prevents correlation. Unmatched entries count separately. A correlated pair uses the password-failure timestamp; distinct attempts can share a timestamp.
 
 Timestamps may be classic syslog (`Jul 20 08:12:01`) or ISO 8601 (`2026-07-20T08:12:01`, optionally with fractional seconds, an offset or `Z`).
