@@ -67,7 +67,7 @@ Starting with **1.6.2**, download the `.deb` from
 From the download directory, use the actual filename:
 
 ```bash
-sudo apt install ./logsentry_1.6.2-1_all.deb
+sudo apt install ./logsentry_1.6.3-1_all.deb
 ```
 
 APT installs the dependencies. This is a standalone package distributed
