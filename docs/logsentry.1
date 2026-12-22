@@ -22,6 +22,11 @@ It reports the number of attempts, targeted accounts and available timestamps
 for each address that meets the threshold.
 Analysis runs locally unless a VirusTotal option is given.
 .PP
+LogSentry recognizes both
+.B sshd[PID]
+and
+.B sshd\-session[PID]
+when correlating SSH log entries.
 Matching \(lqInvalid user\(rq and \(lqFailed password\(rq records count as
 one attempt at the time of the password failure.
 When evidence is requested, both original lines are retained.

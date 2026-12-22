@@ -67,7 +67,7 @@ Starting with **1.6.2**, download the `.deb` from
 From the download directory, use the actual filename:
 
 ```bash
-sudo apt install ./logsentry_1.6.2-1_all.deb
+sudo apt install ./logsentry_1.6.3-1_all.deb
 ```
 
 APT installs the dependencies. This is a standalone package distributed
@@ -537,6 +537,8 @@ Undated attempts contribute to global totals, not dates or windows. Mixed timezo
 
 <details>
 <summary>Counting, correlation and timestamps</summary>
+
+LogSentry recognizes both `sshd[PID]` and `sshd-session[PID]` when correlating SSH log entries.
 
 An `Invalid user` entry and a matching `Failed password for invalid user` entry count as one attempt when host, SSH PID, username and normalized IP match, the timestamps are at most five seconds apart, and neither connection closure nor conflicting ports prevents correlation. Unmatched entries count separately. A correlated pair uses the password-failure timestamp; distinct attempts can share a timestamp.
 

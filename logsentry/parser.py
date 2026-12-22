@@ -314,7 +314,7 @@ def has_burst(
 
 
 # Match the SSH process after a supported timestamp.
-_SSH_PROCESS = re.compile(r"\s+(\S+) sshd\[(\d+)\]:\s+")
+_SSH_PROCESS = re.compile(r"\s+(\S+) sshd(?:-session)?\[(\d+)\]:\s+")
 _SOURCE_PORT = re.compile(r"\s+port (\S+)")
 _CONNECTION_END = (
     "Connection closed",
