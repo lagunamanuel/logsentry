@@ -23,6 +23,41 @@ def _sources(entry):
     return [(source.line_number, source.text) for source in entry.sources]
 
 
+@pytest.mark.parametrize("process", ["sshd", "sshd-session"])
+@pytest.mark.parametrize("window, ip", [(None, "192.0.2.42"), (60, "2001:db8::7")])
+def test_invalid_user_pairs_count_once_at_default_threshold(tmp_path, process, window, ip):
+    """Three pairs must stay below five; five must retain all ten source lines."""
+    path = tmp_path / "auth.log"
+    lines = []
+    for i in range(5):
+        source = f"admin from {ip} port {50100 + i}"
+        prefix = f"lab {process}[{100 + i}]:"
+        lines.extend([
+            f"Dec 22 10:00:0{2*i} {prefix} Invalid user {source}",
+            f"Dec 22 10:00:0{2*i+1} {prefix} Failed password for invalid user {source} ssh2",
+        ])
+
+    path.write_text("\n".join(lines[:6]), encoding="utf-8")
+    assert log_parser.analyze_log(path, window_seconds=window) == []
+
+    path.write_text("\n".join(lines), encoding="utf-8")
+    summary, = log_parser.analyze_log(path, window_seconds=window, evidence_limit=None)
+    assert summary.total_attempts == 5
+    if window is not None:
+        assert summary.window.attempts == 5
+    assert [_sources(a) for a in summary.evidence.attempts] == [
+        [(i + 1, lines[i]), (i + 2, lines[i + 1])] for i in range(0, 10, 2)
+    ]
+
+
+def test_unknown_process_does_not_correlate():
+    entries = _final_entries([
+        "Dec 22 10:00:00 lab sshd-other[1]: Invalid user admin from 192.0.2.42\n",
+        "Dec 22 10:00:01 lab sshd-other[1]: Failed password for invalid user admin from 192.0.2.42\n",
+    ])
+    assert len(entries) == 2
+
+
 def test_source_numbers_include_blank_and_unrecognized_lines():
     """References must point to physical log lines, not parsed-event ordinals."""
     text = (
@@ -88,13 +123,16 @@ def test_correlated_attempt_preserves_both_original_lines():
     ids=["expired", "different-port", "different-host", "different-pid",
          "different-user", "different-ip"],
 )
-def test_uncorrelated_attempts_keep_separate_sources(following):
+@pytest.mark.parametrize("process", ["sshd", "sshd-session"])
+def test_uncorrelated_attempts_keep_separate_sources(following, process):
     """Provenance must not invent a pair when a correlation condition fails."""
     invalid = (
         "2026-07-20T08:00:00 srv sshd[1]: "
         "Invalid user admin from 1.1.1.1 port 45001"
     )
 
+    invalid = invalid.replace("sshd[", f"{process}[")
+    following = following.replace("sshd[", f"{process}[")
     entries = _final_entries([invalid + "\n", following + "\n"])
 
     assert len(entries) == 2
@@ -112,7 +150,8 @@ def test_uncorrelated_attempts_keep_separate_sources(following):
     ],
     ids=["connection-ended", "intervening-authentication"],
 )
-def test_consumed_candidate_does_not_leak_into_later_evidence(intervening):
+@pytest.mark.parametrize("process", ["sshd", "sshd-session"])
+def test_consumed_candidate_does_not_leak_into_later_evidence(intervening, process):
     """An old candidate's source must not attach to a later independent failure."""
     invalid = (
         "2026-07-20T08:00:00 srv sshd[1]: "
@@ -123,6 +162,10 @@ def test_consumed_candidate_does_not_leak_into_later_evidence(intervening):
         "Failed password for invalid user admin from 1.1.1.1 port 45001 ssh2"
     )
 
+    invalid, intervening, failed = (
+        line.replace("sshd[", f"{process}[")
+        for line in (invalid, intervening, failed)
+    )
     entries = _final_entries([invalid + "\n", intervening + "\n", failed + "\n"])
 
     assert len(entries) == 2
