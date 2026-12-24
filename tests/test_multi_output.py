@@ -99,6 +99,29 @@ def test_rejected_link_does_not_block_other_reports(scan, tmp_path, capsys):
     assert len(rows(tmp_path / "other.csv")) == 3
 
 
+def test_terminal_escapes_controls_but_exports_preserve_evidence(scan, tmp_path, capsys):
+    username = "josé\u202e"
+    line = (
+        f"2026-07-20T08:00:00 srv sshd-session[1]: Failed password for {username} "
+        'from 192.0.2.42 port 42 ssh2\t"note, sample"'
+    )
+    (tmp_path / "auth.log").write_text(line + "\n", encoding="utf-8")
+    scan("-e", "-o", "report.csv", "-o", "report.json")
+
+    output = capsys.readouterr().out
+    assert "\u202e" not in output and "\t" not in output
+    assert r"jos\u00e9\u202e" in output
+    assert r"ssh2\t" in output
+
+    row, = rows(tmp_path / "report.csv")
+    assert row["attempt_username"] == username
+    assert row["source_text"] == line
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    attempt, = report["results"][0]["evidence"]["attempts"]
+    assert attempt["username"] == username
+    assert attempt["sources"] == [{"line_number": 1, "text": line}]
+
+
 def test_json_only_local_summary(scan, tmp_path, capsys):
     scan("-o", "local.JSON")
     report = json.loads((tmp_path / "local.JSON").read_text(encoding="utf-8"))
