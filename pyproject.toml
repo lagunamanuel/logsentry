@@ -36,7 +36,7 @@ classifiers = [
     "Topic :: System :: Systems Administration",
     "Topic :: Utilities",
 ]
-dependencies = ["requests"]
+dependencies = ["requests>=2.32.4"]
 
 [project.urls]
 Homepage = "https://github.com/lagunamanuel/logsentry"
