@@ -444,9 +444,16 @@ in the report (`N/A` in CSV, `error` in JSON). A second interrupt during
 saving is not intercepted.
 
 **File handling.** With no completed results, files remain untouched.
-Otherwise each export replaces existing contents. Writes are **not atomic**:
-a failed write may leave a partial file. On a file I/O error, LogSentry
-reports the affected path and tries the remaining destinations.
+Each report is written to a temporary file in the destination directory,
+then published by atomic replacement. A write failure or interruption before
+replacement leaves the previous report intact. This applies per file and
+does not guarantee durability after power loss. On a file I/O error,
+LogSentry reports the affected path and tries the remaining destinations.
+
+Use a trusted, writable directory. Existing destinations must be regular
+files with a single hard link. Symbolic links and special files are rejected.
+On POSIX systems, new and replaced reports belong to the writing user
+with mode `0600`. Previous sharing permissions are not preserved.
 
 <details>
 <summary>CSV fields and import notes</summary>

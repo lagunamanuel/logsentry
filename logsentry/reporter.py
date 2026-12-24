@@ -1,5 +1,9 @@
 import csv
 import json
+import os
+import stat
+import tempfile
+from contextlib import contextmanager, suppress
 from typing import Optional
 from logsentry.parser import IPSummary
 
@@ -227,13 +231,48 @@ def json_report(
 
 
 
+def _check_destination(filename: str) -> None:
+    """Only replace regular files with a single directory entry."""
+    try:
+        info = os.lstat(filename)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError("Output must be a regular file, not a symlink or special file")
+    if info.st_nlink != 1:
+        raise OSError("Output file has multiple hard links")
+
+
+@contextmanager
+def _atomic_report(filename: str, *, newline=None):
+    """Publish a private report only after the entire stream closes successfully."""
+    _check_destination(filename)
+    directory = os.path.dirname(filename) or "."
+    temp = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline=newline, dir=directory,
+        prefix=".logsentry-", delete=False,
+    )
+    try:
+        with temp as stream:
+            if os.name == "posix":
+                os.fchmod(stream.fileno(), 0o600)
+            yield stream
+        _check_destination(filename)
+        os.replace(temp.name, filename)
+    except BaseException:
+        # Ctrl+C must propagate after best-effort cleanup.
+        with suppress(OSError):
+            os.unlink(temp.name)
+        raise
+
+
 def export_to_csv(data: list, filename: str) -> None:
     """Export summaries, adding detail columns when evidence is present."""
     fields = CSV_FIELDS
     if any("attempt_number" in row for row in data):
         fields = CSV_FIELDS + EVIDENCE_FIELDS
 
-    with open(filename, mode="w", newline="", encoding="utf-8") as file:
+    with _atomic_report(filename, newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(data)
@@ -242,7 +281,7 @@ def export_to_csv(data: list, filename: str) -> None:
 
 def export_to_json(data: dict, filename: str) -> None:
     """Export a structured JSON report as a UTF-8 file."""
-    with open(filename, mode="w", encoding="utf-8") as file:
+    with _atomic_report(filename) as file:
         json.dump(
             data,
             file,

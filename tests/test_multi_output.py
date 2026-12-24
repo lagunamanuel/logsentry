@@ -88,6 +88,17 @@ def test_vt_error_keeps_credentials_out_of_cli_and_exports(scan, tmp_path, capsy
     assert json.loads(json_text)["results"][0]["virustotal"]["status"] == "error"
 
 
+def test_rejected_link_does_not_block_other_reports(scan, tmp_path, capsys):
+    link = tmp_path / "linked.json"
+    link.symlink_to(tmp_path / "missing")
+    with pytest.raises(SystemExit) as exc:
+        scan("-o", "linked.json", "-o", "other.csv")
+    assert exc.value.code == 1
+    assert "Cannot write JSON file 'linked.json'" in capsys.readouterr().err
+    assert link.is_symlink() and not link.exists()
+    assert len(rows(tmp_path / "other.csv")) == 3
+
+
 def test_json_only_local_summary(scan, tmp_path, capsys):
     scan("-o", "local.JSON")
     report = json.loads((tmp_path / "local.JSON").read_text(encoding="utf-8"))

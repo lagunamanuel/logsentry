@@ -79,7 +79,11 @@ Export completed results to JSON if the filename ends in
 Repeat with distinct paths to write multiple reports in one scan.
 Every report includes any requested evidence.
 CSV contains one row per address, or one row per attempt with evidence.
-Existing files are overwritten when results are written.
+Each report is replaced atomically in its own directory.
+Use a trusted, writable directory.
+New and replaced reports have mode 0600 on POSIX systems.
+Existing destinations must be regular files with a single hard link.
+Symbolic links and special files are rejected.
 If no results are completed, output files are left untouched.
 .TP
 .B \-\-vt
