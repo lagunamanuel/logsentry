@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="522" viewBox="0 0 900 522" role="img"><title>Elapsed time by mode</title>
+<rect width="900" height="522" fill="#0c1622" rx="14"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#e6edf3">
+<text x="28" y="40" font-size="23" fill="#e6edf3" text-anchor="start">Elapsed time by mode</text>
+<text x="870" y="39" font-size="14" fill="#adc0d3" text-anchor="end">5-run medians   /   1M lines</text>
+<text x="28" y="82" font-size="13" fill="#adc0d3" text-anchor="start">MODE</text>
+<text x="28" y="118" font-size="15" fill="#e6edf3" text-anchor="start">Basic</text>
+<text x="28" y="156" font-size="15" fill="#e6edf3" text-anchor="start">Window</text>
+<text x="28" y="194" font-size="15" fill="#e6edf3" text-anchor="start">IP filter</text>
+<text x="28" y="232" font-size="15" fill="#e6edf3" text-anchor="start">Sample</text>
+<text x="28" y="270" font-size="15" fill="#e6edf3" text-anchor="start">All evidence</text>
+<text x="28" y="308" font-size="15" fill="#e6edf3" text-anchor="start">CSV</text>
+<text x="28" y="346" font-size="15" fill="#e6edf3" text-anchor="start">JSON</text>
+<text x="28" y="384" font-size="15" fill="#e6edf3" text-anchor="start">CSV + JSON</text>
+<text x="28" y="422" font-size="15" fill="#e6edf3" text-anchor="start">Full</text>
+<text x="28" y="460" font-size="15" fill="#e6edf3" text-anchor="start">2,000 IPs</text>
+<text x="166" y="82" font-size="13" fill="#39d7ed" text-anchor="start">ELAPSED · s</text>
+<rect x="166" y="106" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="106" width="301.54" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="118" font-size="15" fill="#39d7ed" text-anchor="end">5.648</text>
+<rect x="166" y="144" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="144" width="293.47" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="156" font-size="15" fill="#39d7ed" text-anchor="end">5.496</text>
+<rect x="166" y="182" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="182" width="294.93" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="194" font-size="15" fill="#39d7ed" text-anchor="end">5.524</text>
+<rect x="166" y="220" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="220" width="321.45" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="232" font-size="15" fill="#39d7ed" text-anchor="end">6.021</text>
+<rect x="166" y="258" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="258" width="620.00" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="270" font-size="15" fill="#39d7ed" text-anchor="end">11.612</text>
+<rect x="166" y="296" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="296" width="307.15" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="308" font-size="15" fill="#39d7ed" text-anchor="end">5.753</text>
+<rect x="166" y="334" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="334" width="298.92" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="346" font-size="15" fill="#39d7ed" text-anchor="end">5.599</text>
+<rect x="166" y="372" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="372" width="300.29" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="384" font-size="15" fill="#39d7ed" text-anchor="end">5.624</text>
+<rect x="166" y="410" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="410" width="493.34" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="422" font-size="15" fill="#39d7ed" text-anchor="end">9.240</text>
+<rect x="166" y="448" width="620.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="448" width="382.29" height="11" fill="#39d7ed" rx="4"/>
+<text x="866" y="460" font-size="15" fill="#39d7ed" text-anchor="end">7.160</text>
+</g></svg>

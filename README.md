@@ -18,6 +18,7 @@
   <a href="#display-modes">Display modes</a> ·
   <a href="#inspect-the-counted-attempts">Evidence</a> ·
   <a href="#results-and-export">Results</a> ·
+  <a href="#performance-and-benchmarks">Benchmarks</a> ·
   <a href="#scope-and-limitations">Limitations</a>
 </p>
 
@@ -532,6 +533,23 @@ Undated attempts contribute to global totals, not dates or windows. Mixed timezo
 | `130` | Cancelled with Ctrl+C |
 
 </details>
+
+## Performance and benchmarks
+
+In a local run, LogSentry processed **1 million synthetic lines in 5.585 seconds**
+with **66.25 MiB peak resident memory**. The input contained 100,000 failed
+SSH attempts (two lines each) from eight IPs and 800,000 unrelated records.
+
+![Median elapsed time and peak resident memory for six input sizes, from 1,000 to 1 million lines](benchmarks/results/scaling.svg)
+
+Medians of five runs after one warm-up on Fedora Linux, Intel Core i5-12500H,
+Python 3.15.3, commit `06440a6`. Timing includes CLI startup and formatting
+with output redirected. VirusTotal, evidence and file exports were off.
+Results depend on hardware, log composition and options.
+
+[Compare modes and memory use](benchmarks/README.md#reference-results) ·
+[Reproduce the measurements](benchmarks/README.md) ·
+[Raw scaling data](benchmarks/results/basic.csv)
 
 ## Scope and limitations
 

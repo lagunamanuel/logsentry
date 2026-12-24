@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="370" viewBox="0 0 900 370" role="img"><title>Local analysis by input size</title>
+<rect width="900" height="370" fill="#0c1622" rx="14"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#e6edf3">
+<text x="28" y="40" font-size="23" fill="#e6edf3" text-anchor="start">Local analysis by input size</text>
+<text x="870" y="39" font-size="14" fill="#adc0d3" text-anchor="end">5-run medians   /   8 IPs</text>
+<text x="28" y="82" font-size="13" fill="#adc0d3" text-anchor="start">LINES</text>
+<text x="28" y="118" font-size="15" fill="#e6edf3" text-anchor="start">1,000</text>
+<text x="28" y="156" font-size="15" fill="#e6edf3" text-anchor="start">10,000</text>
+<text x="28" y="194" font-size="15" fill="#e6edf3" text-anchor="start">50,000</text>
+<text x="28" y="232" font-size="15" fill="#e6edf3" text-anchor="start">100,000</text>
+<text x="28" y="270" font-size="15" fill="#e6edf3" text-anchor="start">500,000</text>
+<text x="28" y="308" font-size="15" fill="#e6edf3" text-anchor="start">1,000,000</text>
+<text x="166" y="82" font-size="13" fill="#39d7ed" text-anchor="start">ELAPSED · s</text>
+<rect x="166" y="106" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="106" width="9.55" height="11" fill="#39d7ed" rx="4"/>
+<text x="509" y="118" font-size="15" fill="#39d7ed" text-anchor="end">0.203</text>
+<rect x="166" y="144" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="144" width="12.18" height="11" fill="#39d7ed" rx="4"/>
+<text x="509" y="156" font-size="15" fill="#39d7ed" text-anchor="end">0.259</text>
+<rect x="166" y="182" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="182" width="21.78" height="11" fill="#39d7ed" rx="4"/>
+<text x="509" y="194" font-size="15" fill="#39d7ed" text-anchor="end">0.462</text>
+<rect x="166" y="220" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="220" width="34.62" height="11" fill="#39d7ed" rx="4"/>
+<text x="509" y="232" font-size="15" fill="#39d7ed" text-anchor="end">0.735</text>
+<rect x="166" y="258" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="258" width="135.52" height="11" fill="#39d7ed" rx="4"/>
+<text x="509" y="270" font-size="15" fill="#39d7ed" text-anchor="end">2.878</text>
+<rect x="166" y="296" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="166" y="296" width="263.00" height="11" fill="#39d7ed" rx="4"/>
+<text x="509" y="308" font-size="15" fill="#39d7ed" text-anchor="end">5.585</text>
+<text x="526" y="82" font-size="13" fill="#ffbd59" text-anchor="start">PEAK RSS · MiB</text>
+<rect x="526" y="106" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="526" y="106" width="128.15" height="11" fill="#ffbd59" rx="4"/>
+<text x="869" y="118" font-size="15" fill="#ffbd59" text-anchor="end">32.28</text>
+<rect x="526" y="144" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="526" y="144" width="128.32" height="11" fill="#ffbd59" rx="4"/>
+<text x="869" y="156" font-size="15" fill="#ffbd59" text-anchor="end">32.32</text>
+<rect x="526" y="182" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="526" y="182" width="133.21" height="11" fill="#ffbd59" rx="4"/>
+<text x="869" y="194" font-size="15" fill="#ffbd59" text-anchor="end">33.55</text>
+<rect x="526" y="220" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="526" y="220" width="141.22" height="11" fill="#ffbd59" rx="4"/>
+<text x="869" y="232" font-size="15" fill="#ffbd59" text-anchor="end">35.57</text>
+<rect x="526" y="258" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="526" y="258" width="196.10" height="11" fill="#ffbd59" rx="4"/>
+<text x="869" y="270" font-size="15" fill="#ffbd59" text-anchor="end">49.40</text>
+<rect x="526" y="296" width="263.00" height="11" fill="#203349" rx="4"/>
+<rect x="526" y="296" width="263.00" height="11" fill="#ffbd59" rx="4"/>
+<text x="869" y="308" font-size="15" fill="#ffbd59" text-anchor="end">66.25</text>
+</g></svg>
