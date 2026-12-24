@@ -4,6 +4,7 @@ import os
 from unittest.mock import patch
 
 import pytest
+import requests
 
 from logsentry.main import main
 from logsentry.parser import analyze_log
@@ -63,6 +64,28 @@ def test_both_formats_share_analysis_and_lookups(scan, tmp_path, capsys, outputs
     for path, fmt in (("a.json", "JSON"), ("b.csv", "CSV")):
         assert f"Results exported to {path}" in out
         assert f"{fmt} size: {(tmp_path / path).stat().st_size} bytes" in out
+
+
+@pytest.mark.parametrize("mode", [("--vt",), ("--vt-premium", "--local-first")])
+def test_vt_error_keeps_credentials_out_of_cli_and_exports(scan, tmp_path, capsys, mode):
+    """A failed lookup must not copy exception details into either report or stream."""
+    with patch("logsentry.api.requests.get") as get:
+        get.side_effect = requests.exceptions.Timeout("private diagnostic: fake_key")
+        scan(*mode, "--ip", "8.8.8.8", "-e", "-o", "a.csv", "-o", "a.json")
+
+    get.assert_called_once()
+    key = get.call_args.kwargs["headers"]["x-apikey"]
+    assert key == "fake_key"
+    captured = capsys.readouterr()
+    csv_text = (tmp_path / "a.csv").read_text(encoding="utf-8")
+    json_text = (tmp_path / "a.json").read_text(encoding="utf-8")
+    for output in (captured.out, captured.err, csv_text, json_text):
+        assert key not in output
+        assert "private diagnostic" not in output
+
+    assert "N/A" in captured.out
+    assert rows(tmp_path / "a.csv")[0]["malicious_engines"] == "N/A"
+    assert json.loads(json_text)["results"][0]["virustotal"]["status"] == "error"
 
 
 def test_json_only_local_summary(scan, tmp_path, capsys):
